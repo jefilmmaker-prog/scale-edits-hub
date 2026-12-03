@@ -7,7 +7,15 @@ const PREF = 'scaleEditsHub.pref.v1'; // só preferência de interface (filtros 
 const ETAPAS = [
   ['bruto', 'Bruto recebido'], ['edicao', 'Em edição'], ['revisao', 'Revisão do cliente'], ['aprovado', 'Aprovado'],
 ];
-const FUNIL = [['enviada', 'Proposta enviada'], ['conversa', 'Em conversa'], ['fechado', 'Fechado'], ['perdido', 'Perdido']];
+const STATUS_PROP = [['rascunho', 'Rascunho'], ['enviada', 'Enviada'], ['visualizada', 'Visualizada'], ['aprovada', 'Aprovada'], ['paga', 'Paga'], ['recusada', 'Recusada']];
+const STATUS_PEDIDO = [['novo', 'Novos'], ['proposta_enviada', 'Proposta enviada'], ['fechado', 'Fechados'], ['perdido', 'Perdidos']];
+const CANAIS = [['whatsapp', 'WhatsApp'], ['instagram', 'Instagram'], ['indicacao', 'Indicação'], ['outro', 'Outro']];
+const COMPLEXIDADES = [['simples', 'Simples'], ['media', 'Média'], ['alta', 'Alta']];
+/* Tabela do Jefferson, usada quando pacotes_valor ainda está vazio. */
+const TABELA_PADRAO = [{ nome: 'Avulso', videos: 1, valor: 100 }, { nome: 'Pacote 10', videos: 10, valor: 800 }, { nome: 'Pacote 20', videos: 20, valor: 1400 }, { nome: 'Pacote 30', videos: 30, valor: 1800 }];
+const COMPLEX_PADRAO = { simples: 1, media: 1.2, alta: 1.5 };
+/* Endereço público da proposta (página do construtor B). O token vem do banco. */
+const URL_PROPOSTA = 'https://jefilmmaker-prog.github.io/scale-edits-hub/p.html';
 const PRIORIDADES = [['baixa', 'Baixa'], ['media', 'Média'], ['alta', 'Alta']];
 const TIPOS_EVENTO = [['gravacao', 'Gravação'], ['captacao', 'Captação'], ['reuniao', 'Reunião'], ['outro', 'Outro']];
 const STATUS_CLIENTE = [['ativo', 'Ativo'], ['cortesia', 'Cortesia / troca'], ['pausado', 'Pausado'], ['encerrado', 'Encerrado']];
@@ -24,14 +32,23 @@ const ICONES = {
   calendario: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   funil: '<path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/>',
   capacidade: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-6"/>',
+  studio: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
+  calculadora: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>',
+  orcamentos: '<path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/>',
+  propostas: '<path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
+  faturamento: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+  configuracoes: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
 };
-/* Funil fora do menu desde 03/12/2026. As propostas continuam no banco. */
-const VISOES = [
-  ['painel', 'Painel'], ['clientes', 'Clientes'], ['demandas', 'Demandas'], ['pacotes', 'Pacotes'],
-  ['financeiro', 'Financeiro'], ['calendario', 'Calendário'], ['capacidade', 'Capacidade'],
+/* Menu em grupos. O Funil antigo saiu: as propostas agora são a tela Propostas. */
+const MENU = [
+  ['', [['studio', 'Studio'], ['demandas', 'Demandas'], ['clientes', 'Clientes'], ['calendario', 'Calendário'], ['capacidade', 'Capacidade']]],
+  ['Ferramentas', [['calculadora', 'Calculadora'], ['orcamentos', 'Orçamentos'], ['propostas', 'Propostas'], ['pacotes', 'Pacotes']]],
+  ['Dinheiro', [['financeiro', 'Financeiro'], ['faturamento', 'Faturamento']]],
+  ['Conta', [['configuracoes', 'Configurações']]],
 ];
-/* Visões que o editor não vê. */
-const SO_DONO = new Set(['financeiro']);
+const VISOES = MENU.flatMap(([, itens]) => itens);
+/* Visões que o editor não vê (tudo que envolve dinheiro, preço ou venda). */
+const SO_DONO = new Set(['financeiro', 'faturamento', 'calculadora', 'orcamentos', 'propostas', 'configuracoes']);
 
 /* Mapa entre o objeto do app (camelCase, igual ao backup) e a coluna do banco.
    Tipos: txt, data, data0, ref, int, num, num0, bool, json. Igual ao supabase/_comum.py. */
@@ -47,7 +64,16 @@ const MAPA = {
   lancamentos: [['id', 'id', 'txt'], ['clienteId', 'cliente_id', 'ref'], ['descricao', 'descricao', 'txt'], ['valor', 'valor', 'num'], ['vencimento', 'vencimento', 'data'],
     ['status', 'status', 'txt'], ['pagoEm', 'pago_em', 'data0']],
   eventos: [['id', 'id', 'txt'], ['titulo', 'titulo', 'txt'], ['tipo', 'tipo', 'txt'], ['data', 'data', 'data'], ['hora', 'hora', 'txt'], ['obs', 'obs', 'txt']],
-  propostas: [['id', 'id', 'txt'], ['nome', 'nome', 'txt'], ['contato', 'contato', 'txt'], ['valor', 'valor', 'num0'], ['etapa', 'etapa', 'txt'], ['data', 'data', 'data'], ['obs', 'obs', 'txt']],
+  /* Proposta (só dono). O token é gerado pelo banco; visualizada/aprovada vêm das funções públicas. */
+  propostas: [['id', 'id', 'txt'], ['token', 'token', 'txt'], ['pedidoId', 'pedido_id', 'ref'], ['clienteId', 'cliente_id', 'ref'], ['clienteNome', 'cliente_nome', 'txt'],
+    ['titulo', 'titulo', 'txt'], ['carta', 'carta', 'txt'], ['objetivos', 'objetivos', 'lista'], ['passos', 'passos', 'lista'], ['ficha', 'ficha', 'json'],
+    ['trabalhos', 'trabalhos', 'lista'], ['entregas', 'entregas', 'json'], ['cronograma', 'cronograma', 'lista'], ['rodadas', 'rodadas', 'int'],
+    ['valor', 'valor', 'num0'], ['pagamento', 'pagamento', 'txt'], ['validade', 'validade', 'data0'], ['status', 'status', 'txt'],
+    ['enviadaEm', 'enviada_em', 'ts'], ['visualizadaEm', 'visualizada_em', 'ts'], ['aprovadaEm', 'aprovada_em', 'ts'], ['aprovadaPor', 'aprovada_por', 'txt'],
+    ['pagaEm', 'paga_em', 'ts']],
+  /* Fila de orçamentos (só dono). */
+  pedidos: [['id', 'id', 'txt'], ['criadoEm', 'criado_em', 'ts'], ['nome', 'nome', 'txt'], ['canal', 'canal', 'txt'], ['mensagem', 'mensagem', 'txt'],
+    ['status', 'status', 'txt'], ['motivoPerda', 'motivo_perda', 'txt'], ['clienteId', 'cliente_id', 'ref'], ['propostaId', 'proposta_id', 'ref']],
 };
 /* Dinheiro fica em tabelas separadas que só o dono lê (RLS). O editor nunca recebe esses campos. */
 const VALOR_SEPARADO = {
@@ -55,11 +81,22 @@ const VALOR_SEPARADO = {
   pacotes: { tabela: 'pacotes_valor', chave: 'pacote_id', tipo: 'num' },
 };
 const TABELA_DE_VALOR = { demandas_valor: 'demandas', pacotes_valor: 'pacotes' };
-const SO_DONO_TABELAS = new Set(['lancamentos', 'propostas']);
-const MAPA_CONFIG = [['metaMensal', 'meta_mensal', 'num', 'config_financeiro'], ['metaSemanal', 'meta_semanal', 'int', 'config'], ['ultimoBackup', 'ultimo_backup', 'data0', 'config']];
+const SO_DONO_TABELAS = new Set(['lancamentos', 'propostas', 'pedidos']);
+/* Tabelas novas da proposta: se o banco ainda não tiver, o hub abre sem elas e avisa. */
+const TABELAS_NOVAS = new Set(['propostas', 'pedidos']);
+const MAPA_CONFIG = [['metaMensal', 'meta_mensal', 'num', 'config_financeiro'], ['metaSemanal', 'meta_semanal', 'int', 'config'], ['ultimoBackup', 'ultimo_backup', 'data0', 'config'],
+  /* Perfil público (o editor lê). */
+  ['nomePublico', 'nome_publico', 'txt', 'config'], ['fotoUrl', 'foto_url', 'txt', 'config'], ['disponivel', 'disponivel', 'boolSim', 'config'],
+  ['vagasMes', 'vagas_mes', 'num0', 'config'], ['whatsapp', 'whatsapp', 'txt', 'config'],
+  /* Pix e ajustes da calculadora (só dono). */
+  ['pixChave', 'pix_chave', 'txt', 'config_financeiro'], ['pixNome', 'pix_nome', 'txt', 'config_financeiro'], ['pixCidade', 'pix_cidade', 'txt', 'config_financeiro'],
+  ['extraRodada', 'extra_rodada', 'num', 'config_financeiro'], ['urgenciaPct', 'urgencia_pct', 'num', 'config_financeiro'], ['complexidade', 'complexidade', 'json', 'config_financeiro']];
 const ENTIDADES = Object.keys(MAPA);
 /* Colunas que só o banco escreve (regra do saldo, trigger em demandas). */
-const SO_BANCO = { demandas: new Set(['aprovado_em', 'baixou_saldo', 'pacote_fechado']) };
+const SO_BANCO = {
+  demandas: new Set(['aprovado_em', 'baixou_saldo', 'pacote_fechado']),
+  propostas: new Set(['token', 'visualizada_em', 'aprovada_em', 'aprovada_por']),
+};
 
 /* ---------- Utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -102,15 +139,20 @@ function paraBanco(v, tipo) {
     if (!Number.isFinite(n)) return tipo === 'num0' ? null : 0;
     return tipo === 'int' ? Math.round(n) : n;
   }
-  if (tipo === 'bool') return !!v;
+  if (tipo === 'bool' || tipo === 'boolSim') return !!v;
   if (tipo === 'json') return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  if (tipo === 'lista') return Array.isArray(v) ? v : [];
+  if (tipo === 'ts') return typeof v === 'string' && v.trim() && !Number.isNaN(Date.parse(v)) ? v : null;
   return v === null || v === undefined ? '' : String(v);
 }
 function doBanco(v, tipo) {
   if (tipo === 'data' || tipo === 'ref') return v || '';
   if (tipo === 'data0') return v || null;
   if (tipo === 'bool') return !!v;
-  if (tipo === 'json') return v && typeof v === 'object' ? v : {};
+  if (tipo === 'boolSim') return v === null || v === undefined ? true : !!v;
+  if (tipo === 'json') return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  if (tipo === 'lista') return Array.isArray(v) ? v : [];
+  if (tipo === 'ts') return v || null;
   if ((tipo === 'int' || tipo === 'num') && (v === null || v === undefined)) return 0;
   if (tipo === 'int' || tipo === 'num' || tipo === 'num0') return v === null || v === undefined ? null : Number(v);
   return v ?? '';
@@ -134,7 +176,7 @@ const valorVazio = (sep) => (sep.tipo === 'num' ? 0 : null);
 
 /* ---------- Estado ---------- */
 function estadoVazio() {
-  return { config: { metaSemanal: 0, ultimoBackup: null }, clientes: [], pacotes: [], demandas: [], lancamentos: [], eventos: [], propostas: [] };
+  return { config: { metaSemanal: 0, ultimoBackup: null }, clientes: [], pacotes: [], demandas: [], lancamentos: [], eventos: [], propostas: [], pedidos: [] };
 }
 let S = estadoVazio();
 let sb = null; // cliente Supabase
@@ -142,8 +184,10 @@ let EU = null; // { id, email, nome, papel }
 let canal = null;
 const ehDono = () => !!EU && EU.papel === 'dono';
 const UI = Object.assign({
-  visao: 'painel', clienteSel: null, clienteBusca: '', clienteStatus: 'ativo',
+  visao: 'studio', clienteSel: null, clienteBusca: '', clienteStatus: 'ativo',
   demFiltro: '', demModo: 'kanban', calMes: hojeISO().slice(0, 7), finMes: hojeISO().slice(0, 7), finFiltro: 'mes',
+  /* Telas novas: calculadora, assistente de proposta (3 passos), proposta aberta e aba de orçamentos. */
+  calc: null, wiz: null, propSel: null, rasc: null, pedAba: 'novo',
 }, lerPreferencias());
 
 function lerPreferencias() {
@@ -329,24 +373,35 @@ async function apagar(ent, id) {
   atualizarIndicador('Salvo');
   return true;
 }
-async function gravarConfig(campo, valor) {
-  const par = MAPA_CONFIG.find(([c]) => c === campo);
-  const antigo = S.config[campo];
-  S.config[campo] = valor;
-  indicador.salvando++; atualizarIndicador();
-  let resp;
-  try { resp = await sb.from(par[3]).update({ [par[1]]: paraBanco(valor, par[2]) }).eq('id', 1).select().single(); } catch (e) { resp = { error: e }; }
-  indicador.salvando--;
-  if (resp.error) {
-    toast(`Meta não salva: ${msgErro(resp.error)}`, 'erro');
-    pendentes.set(`config:${campo}`, { ent: 'config', id: campo, antigo });
-    atualizarIndicador();
-    return false;
+async function gravarConfig(campo, valor) { return gravarConfigVarios({ [campo]: valor }); }
+/* Grava vários ajustes de uma vez (config e/ou config_financeiro, linha única id=1). */
+async function gravarConfigVarios(valores) {
+  const porTabela = {};
+  for (const [campo, v] of Object.entries(valores)) {
+    const par = MAPA_CONFIG.find(([c]) => c === campo);
+    if (!par || (par[3] === 'config_financeiro' && !ehDono())) continue;
+    (porTabela[par[3]] = porTabela[par[3]] || []).push([campo, v, par]);
   }
-  pendentes.delete(`config:${campo}`);
-  S.config = Object.assign({}, S.config, configDe(resp.data, par[3]));
-  atualizarIndicador('Salvo');
-  return true;
+  let tudoOk = true;
+  for (const [tabela, itens] of Object.entries(porTabela)) {
+    const linha = {};
+    const antigos = {};
+    for (const [campo, v, par] of itens) { antigos[campo] = S.config[campo]; S.config[campo] = v; linha[par[1]] = paraBanco(v, par[2]); }
+    indicador.salvando++; atualizarIndicador();
+    let resp;
+    try { resp = await sb.from(tabela).update(linha).eq('id', 1).select().single(); } catch (e) { resp = { error: e }; }
+    indicador.salvando--;
+    if (resp.error) {
+      toast(`Ajuste não salvo: ${msgErro(resp.error)}`, 'erro');
+      for (const [campo] of itens) pendentes.set(`config:${campo}`, { ent: 'config', id: campo, antigo: antigos[campo] });
+      tudoOk = false;
+      continue;
+    }
+    for (const [campo] of itens) pendentes.delete(`config:${campo}`);
+    S.config = Object.assign({}, S.config, configDe(resp.data, tabela));
+  }
+  atualizarIndicador(tudoOk ? 'Salvo' : undefined);
+  return tudoOk;
 }
 async function reenviarPendentes() {
   for (const { ent, id } of [...pendentes.values()]) {
@@ -362,6 +417,17 @@ async function reenviarPendentes() {
 }
 
 /* ---------- Carga e atualização ao vivo ---------- */
+const avisosBanco = new Set(); // tabelas novas que o banco ainda não tem
+async function lerTabelaNova(t) {
+  try { return await lerTabela(t); } catch (e) {
+    /* Tabela ainda não criada no banco (schema novo não rodado): abre sem ela. */
+    if (['42P01', 'PGRST205', 'PGRST204'].includes(e && e.code) || /does not exist|not find the table|não existe/i.test(String(e && e.message))) {
+      avisosBanco.add(t);
+      return [];
+    }
+    throw e;
+  }
+}
 async function lerTabela(t, ordem = 'id') {
   const linhas = [];
   for (let ini = 0; ; ini += 1000) {
@@ -380,7 +446,7 @@ async function carregarTudo() {
   const [cfg, fin, ...listas] = await Promise.all([
     linhaUnica('config'),
     dono ? linhaUnica('config_financeiro') : null,
-    ...tabelas.map((t) => lerTabela(t)),
+    ...tabelas.map((t) => (TABELAS_NOVAS.has(t) ? lerTabelaNova(t) : lerTabela(t))),
     ...separados.map(([, v]) => lerTabela(v.tabela, v.chave)),
   ]);
   const novo = estadoVazio();
@@ -779,31 +845,6 @@ function formEvento(ev, data) {
   });
 }
 
-function formProposta(p) {
-  if (!ehDono()) return;
-  const nova = !p;
-  abrirForm({
-    titulo: nova ? 'Nova proposta' : 'Editar proposta',
-    valores: p || { etapa: 'enviada', data: hojeISO() },
-    campos: [
-      { nome: 'nome', rotulo: 'Cliente em potencial', obrigatorio: true, inteiro: true },
-      { nome: 'contato', rotulo: 'Contato' },
-      { nome: 'valor', rotulo: 'Valor estimado (R$)', tipo: 'number' },
-      { nome: 'etapa', rotulo: 'Etapa', tipo: 'select', opcoes: FUNIL },
-      { nome: 'data', rotulo: 'Data da proposta', tipo: 'date' },
-      { nome: 'obs', rotulo: 'Observações', tipo: 'textarea', inteiro: true },
-    ],
-    async aoSalvar(v) {
-      const obj = Object.assign({ id: p ? p.id : uid('pr') }, p || {}, v);
-      return (await gravar('propostas', obj, p || null)).ok;
-    },
-    aoExcluir: nova ? null : async () => {
-      if (!(await confirmar(`Excluir a proposta de ${p.nome}?`))) return false;
-      return apagar('propostas', p.id);
-    },
-  });
-}
-
 /* ---------- Componentes de visão ---------- */
 function cabecalho(titulo, sub, acoes = '') {
   return `<div class="cabecalho"><div><h1>${esc(titulo)}</h1>${sub ? `<p>${sub}</p>` : ''}</div><div class="barra-ferramentas">${acoes}</div></div>`;
@@ -843,60 +884,112 @@ function linhaAgenda(it, mostrarData = true) {
     ${tag}</button></li>`;
 }
 
-/* ---------- Visão: Painel ---------- */
-function vPainel() {
-  const h = hojeISO(), fim7 = addDias(h, 7), mes = mesDe(h);
+/* ---------- Visão: Studio (início) ---------- */
+function nomePublico() { return (S.config.nomePublico || '').trim() || primeiroNome(); }
+function haQuanto(ts) {
+  const t = Date.parse(ts || '');
+  if (!Number.isFinite(t)) return '';
+  const min = Math.max(0, Math.round((Date.now() - t) / 60000));
+  if (min < 1) return 'agora';
+  if (min < 60) return `há ${min}\u00a0min`;
+  const h = Math.round(min / 60);
+  if (h < 48) return `há ${h}\u00a0h`;
+  return `há ${Math.round(h / 24)}\u00a0dias`;
+}
+function seloDisponivel() {
+  const disp = S.config.disponivel !== false;
+  const vagas = num(S.config.vagasMes);
+  const texto = disp ? `Disponível para novos projetos${vagas > 0 ? ` · ${vagas} ${vagas === 1 ? 'vaga' : 'vagas'} no mês` : ''}` : 'Agenda fechada no momento';
+  const dentro = `<span class="ponto ${disp ? 'ok' : ''}"></span>${esc(texto)}`;
+  return ehDono()
+    ? `<button type="button" class="selo${disp ? ' ligado' : ''}" data-acao="editar-disponivel" title="Mudar disponibilidade e vagas">${dentro}</button>`
+    : `<span class="selo${disp ? ' ligado' : ''}">${dentro}</span>`;
+}
+function fotoPerfil(cls = '', { inicial = '' } = {}) {
+  const disp = S.config.disponivel !== false;
+  const url = inicial ? '' : S.config.fotoUrl; // editor: a inicial dela, sem a foto do dono
+  const seguro = /^https?:\/\//i.test(url || '') || /^blob:/i.test(url || '');
+  const dentro = seguro ? `<img src="${esc(url)}" alt="">` : `<span>${esc((inicial || nomePublico()).charAt(0).toUpperCase())}</span>`;
+  return `<span class="avatar ${cls}" aria-hidden="true">${dentro}<i class="${disp ? 'ok' : ''}"></i></span>`;
+}
+/* O que fazer agora: o primeiro item que pede ação. O editor só vê o que não envolve dinheiro. */
+function proximoPasso() {
   const dono = ehDono();
-  /* Em produção = Bruto recebido + Em edição + Revisão do cliente (tudo que não está Aprovado). */
+  if (dono) {
+    const vista = S.propostas.filter((p) => p.status === 'visualizada').sort((a, b) => (a.visualizadaEm || '').localeCompare(b.visualizadaEm || ''))[0];
+    if (vista) return { texto: `A proposta de ${vista.clienteNome || 'cliente'} foi aberta ${haQuanto(vista.visualizadaEm) || 'recentemente'} e ainda não foi aprovada.`, rotulo: 'Ver proposta', acao: 'abrir-proposta', id: vista.id };
+    const aprov = S.propostas.find((p) => p.status === 'aprovada');
+    if (aprov) return { texto: `${aprov.clienteNome || 'O cliente'} aprovou a proposta. Quando o Pix cair, marque como paga.`, rotulo: 'Ver proposta', acao: 'abrir-proposta', id: aprov.id };
+    const novo = S.pedidos.filter((p) => p.status === 'novo' && !p.propostaId).sort((a, b) => (a.criadoEm || '').localeCompare(b.criadoEm || ''))[0];
+    if (novo) return { texto: `O pedido de ${novo.nome} chegou ${haQuanto(novo.criadoEm) || ''} e ainda não tem proposta.`, rotulo: 'Fazer proposta', acao: 'pedido-proposta', id: novo.id };
+  }
+  const atrasada = S.demandas.filter(demandaAtrasada).sort((a, b) => a.prazo.localeCompare(b.prazo))[0];
+  if (atrasada) return { texto: `"${atrasada.titulo}" passou do prazo (${fmtData(atrasada.prazo)}).`, rotulo: 'Abrir demanda', acao: 'editar-demanda', id: atrasada.id };
+  const acabando = S.clientes.filter((c) => c.status === 'ativo' && saldo(c).t > 0 && saldo(c).r <= 2).sort((a, b) => saldo(a).r - saldo(b).r)[0];
+  if (acabando) return { texto: `O pacote de ${acabando.nome} está acabando: ${saldo(acabando).r} ${saldo(acabando).r === 1 ? 'vídeo restante' : 'vídeos restantes'}.`, rotulo: 'Ver cliente', acao: 'ver-cliente', id: acabando.id };
+  return { texto: 'Tudo em dia. Nenhuma pendência agora.', rotulo: '', acao: '', id: '' };
+}
+function ferramentaCard(acao, ic, titulo, texto, extra = '') {
+  return `<button type="button" class="ferramenta" data-acao="${acao}"><span class="ferramenta-ic">${icone(ic)}</span>
+    <span class="ferramenta-tit">${esc(titulo)}</span><span class="ferramenta-txt">${esc(texto)}</span>${extra}</button>`;
+}
+function vStudio() {
+  const h = hojeISO(), fim7 = addDias(h, 7);
+  const dono = ehDono();
   const producao = S.demandas.filter((d) => d.etapa !== 'aprovado');
-  const aprovadosMes = S.demandas.filter((d) => d.etapa === 'aprovado' && mesDe(d.aprovadoEm) === mes).length;
+  const emEdicao = S.demandas.filter((d) => d.etapa === 'edicao').length;
+  const emRevisao = S.demandas.filter((d) => d.etapa === 'revisao').length;
   const atrasadas = producao.filter(demandaAtrasada);
   const prox7 = producao.filter((d) => ehISO(d.prazo) && d.prazo >= h && d.prazo <= fim7);
-  const fat = receitaPaga((l) => mesPagamento(l) === mes && !deCortesia(l.clienteId));
-  const meta = num(S.config.metaMensal);
-  const pct = meta > 0 ? (fat / meta) * 100 : 0;
-  const aberto = S.lancamentos.filter((l) => l.status !== 'pago');
-  const receber = soma(aberto, (l) => l.valor);
-  const atrasadoFin = soma(aberto.filter((l) => statusLanc(l) === 'atrasado'), (l) => l.valor);
-  const ativos = S.clientes.filter((c) => c.status === 'ativo');
-  const acabando = ativos.filter((c) => saldo(c).t > 0 && saldo(c).r <= 2);
-  const restantes = soma(ativos.filter((c) => saldo(c).t > 0), (c) => saldo(c).r);
   const sem = inicioSemana(h), fimSem = addDias(sem, 6);
   const naSemana = S.demandas.filter((d) => ehISO(d.prazo) && d.prazo >= sem && d.prazo <= fimSem).length;
   const capMeta = num(S.config.metaSemanal);
-
   const alerta = capMeta > 0 && naSemana > capMeta
     ? `<div class="alerta"><span class="ponto atencao"></span>${naSemana} vídeos com prazo nesta semana, acima da meta de ${capMeta}. <a href="#capacidade">Ver capacidade</a></div>` : '';
 
-  const listaAcabando = acabando.length
-    ? `<ul class="card-lista">${acabando.map((c) => `<li><a href="#clientes" class="nome-cliente" data-acao="ver-cliente" data-id="${esc(c.id)}">${esc(c.nome)}</a><span class="mono ${saldo(c).r === 0 ? 'cor-atrasado' : 'cor-atencao'}">${saldo(c).r} rest.</span></li>`).join('')}</ul>`
-    : '';
-
+  let cards;
+  if (dono) {
+    const aberto = S.lancamentos.filter((l) => l.status !== 'pago');
+    const receber = soma(aberto, (l) => l.valor);
+    const atrasadoFin = soma(aberto.filter((l) => statusLanc(l) === 'atrasado'), (l) => l.valor);
+    const abertas = S.propostas.filter((p) => ['enviada', 'visualizada', 'aprovada'].includes(p.status));
+    cards = `${card('Em edição', emEdicao, `${atrasadas.length ? `<span class="cor-atrasado">${atrasadas.length === 1 ? '1 demanda atrasada' : `${atrasadas.length} demandas atrasadas`}</span>` : 'Nenhuma demanda atrasada'}`)}
+      ${card('Revisão do cliente', emRevisao, 'Esperando o ok do cliente')}
+      ${card('A receber', fmtBRL(receber), atrasadoFin > 0 ? `<span class="cor-atrasado">${fmtBRL(atrasadoFin)} em atraso</span>` : `${aberto.length} lançamento(s) em aberto`)}
+      ${card('Propostas abertas', abertas.length, abertas.length ? fmtBRL(soma(abertas, (p) => p.valor)) : 'Nenhuma esperando resposta')}`;
+  } else {
+    cards = `${card('Em edição', emEdicao, 'Vídeos na sua mesa')}
+      ${card('Revisão do cliente', emRevisao, 'Esperando o ok do cliente')}
+      ${card('Atrasados', atrasadas.length, atrasadas.length ? 'Prazo vencido e não aprovado' : 'Nenhum prazo vencido', '', atrasadas.length ? 'cor-atrasado' : '')}
+      ${card('Prazos em 7 dias', prox7.length, `Até ${fmtData(fim7)}`)}`;
+  }
+  const novos = S.pedidos.filter((p) => p.status === 'novo').length;
+  const ferramentas = dono ? `<section class="secao"><p class="sobretitulo">Ferramentas</p><h2 class="titulo-secao">O que você quer fazer agora?</h2>
+    <div class="ferramentas">
+      ${ferramentaCard('abrir-calculadora', 'calculadora', 'Calculadora', 'Quanto cobrar por esse job, a partir da sua tabela.', '<span class="ferramenta-mini mono">10 vídeos → Pacote 10</span>')}
+      ${ferramentaCard('nova-proposta', 'propostas', 'Nova proposta', 'Conta o job em uma frase, confere e manda o link.', '<span class="ferramenta-mini">Briefing → Confere → Link</span>')}
+      ${ferramentaCard('abrir-orcamentos', 'orcamentos', 'Orçamentos', 'Pedidos que chegaram e o que já foi respondido.', `<span class="ferramenta-mini">${novos === 1 ? '1 pedido novo' : `${novos} pedidos novos`}</span>`)}
+    </div></section>` : '';
+  const passo = proximoPasso();
   const hojeItens = itensAgenda(h, h);
   const atrasadosItens = itensAgenda('0000-01-01', addDias(h, -1)).filter((i) => i.estado === 'atrasado');
   const semanaItens = fimSem > h ? itensAgenda(addDias(h, 1), fimSem).filter((i) => !i.feito) : [];
-
-  const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
-  const resumo = [plural(ativos.length, 'cliente ativo', 'clientes ativos'),
-    `${plural(restantes, 'vídeo restante', 'vídeos restantes')} nos pacotes`,
-    `${plural(acabando.length, 'pacote', 'pacotes')} perto do fim`].join(' · ');
-  const cardsFinanceiro = dono ? `
-    ${card('Faturamento do mês', fmtBRL(fat), `${meta > 0 ? `${decimal.format(pct)}% da meta` : 'Defina uma meta'} · sem cortesias`,
-    `${barra(pct)}<label class="meta-linha">Meta <input type="number" min="0" step="100" data-config="metaMensal" value="${esc(meta)}" aria-label="Meta de faturamento mensal"></label>`)}
-    ${card('A receber', fmtBRL(receber), atrasadoFin > 0 ? `<span class="cor-atrasado">${fmtBRL(atrasadoFin)} em atraso</span>` : `${aberto.length} lançamentos em aberto`)}` : '';
-  return `<div class="cabecalho cabecalho-painel"><div>
-      <p class="painel-data">${esc(new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' }).format(new Date()))}</p>
-      <h1 class="saudacao">${saudacao()}, ${esc(primeiroNome())}</h1>
-      <p class="painel-resumo">${resumo}</p>
-    </div><div class="barra-ferramentas"><button type="button" class="btn btn-pri" data-acao="nova-demanda">Nova demanda <kbd>N</kbd></button></div></div>
+  return `<section class="studio-topo">
+    <div class="studio-quem">${dono ? fotoPerfil() : fotoPerfil('', { inicial: primeiroNome() })}
+      <div><p class="studio-ola">${saudacao()}</p><h1 class="studio-nome">${esc(dono ? nomePublico() : primeiroNome())}</h1></div>
+    </div>
+    <div class="studio-linha">${seloDisponivel()}
+      <span class="studio-data">${esc(new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' }).format(new Date()))}</span>
+      <button type="button" class="btn btn-sec btn-mini" data-acao="nova-demanda">Nova demanda <kbd>N</kbd></button>
+    </div>
+  </section>
   ${alerta}
-  <div class="grade-cards">
-    ${card('Vídeos em produção', producao.length, `Bruto, edição e revisão · ${aprovadosMes === 1 ? '1 aprovado no mês' : `${aprovadosMes} aprovados no mês`}`)}
-    ${card('Atrasados', atrasadas.length, atrasadas.length ? 'Prazo vencido e não aprovado' : 'Nenhum prazo vencido', '', atrasadas.length ? 'cor-atrasado' : '')}
-    ${card('Prazos nos próximos 7 dias', prox7.length, `Até ${fmtData(fim7)}`)}
-    ${cardsFinanceiro}
-    ${card('Pacote acabando', acabando.length, acabando.length ? 'Clientes ativos com 2 vídeos ou menos' : 'Nenhum cliente com saldo baixo', listaAcabando, acabando.length ? 'cor-atencao' : '')}
-  </div>
+  <div class="grade-cards grade-4">${cards}</div>
+  ${ferramentas}
+  <section class="proximo-passo secao" aria-label="Próximo passo">
+    <div><p class="sobretitulo">Próximo passo</p><p class="proximo-texto">${esc(passo.texto)}</p></div>
+    ${passo.acao ? `<button type="button" class="btn btn-pri" data-acao="${passo.acao}" data-id="${esc(passo.id)}">${esc(passo.rotulo)} →</button>` : ''}
+  </section>
   <div class="duas-colunas secao">
     <section><h2 style="margin-bottom:12px">Hoje</h2>
       <ul class="lista">${atrasadosItens.concat(hojeItens).map((i) => linhaAgenda(i)).join('') || '<li class="vazio">Nada para hoje.</li>'}</ul>
@@ -1193,32 +1286,6 @@ function vCalendario() {
   <section class="secao"><h2>Agenda do mês</h2><ul class="lista" style="margin-top:12px">${doMes.map((i) => linhaAgenda(i)).join('') || '<li class="vazio">Nada neste mês.</li>'}</ul></section>`;
 }
 
-/* ---------- Visão: Funil (fora do menu) ---------- */
-function vFunil() {
-  const total = (k) => soma(S.propostas.filter((p) => p.etapa === k), (p) => p.valor);
-  const fech = S.propostas.filter((p) => p.etapa === 'fechado').length, perd = S.propostas.filter((p) => p.etapa === 'perdido').length;
-  const conv = fech + perd ? `${Math.round((fech / (fech + perd)) * 100)}%` : '—';
-  const colunas = FUNIL.map(([k, r]) => {
-    const ps = S.propostas.filter((p) => p.etapa === k);
-    return `<section class="coluna" data-coluna="${k}" data-tipo="proposta" aria-label="${r}">
-      <div class="coluna-cab"><span>${r}</span><span class="num">${ps.length}</span></div>
-      ${ps.map((p) => `<article class="cartao" draggable="true" tabindex="0" role="button" data-drag="proposta" data-id="${esc(p.id)}" data-acao="editar-proposta" aria-label="${esc(p.nome)}">
-        <div class="titulo">${esc(p.nome)}</div>
-        <div class="linha"><span>${esc(p.contato || '')}</span><span class="mono">${fmtDataCurta(p.data)}</span></div>
-        <div class="linha"><span class="mono">${p.valor ? fmtBRL(p.valor) : '—'}</span>
-          ${k === 'fechado' && !S.clientes.some((c) => c.nome === p.nome) ? `<button type="button" class="btn btn-sec btn-mini" data-acao="virar-cliente" data-id="${esc(p.id)}">Virar cliente</button>` : ''}</div>
-      </article>`).join('')}
-      <div class="coluna-rodape">${fmtBRL(total(k))}</div></section>`;
-  }).join('');
-  return `${cabecalho('Funil de propostas', 'Arraste a proposta entre as etapas.', '<button type="button" class="btn btn-pri" data-acao="nova-proposta">Nova proposta</button>')}
-  <div class="grade-cards" style="margin-bottom:24px">
-    ${card('Em aberto (estimado)', fmtBRL(total('enviada') + total('conversa')), `${S.propostas.filter((p) => ['enviada', 'conversa'].includes(p.etapa)).length} propostas`)}
-    ${card('Fechado', fmtBRL(total('fechado')), `${fech} propostas`)}
-    ${card('Taxa de fechamento', conv, 'Fechado ÷ (fechado + perdido)')}
-  </div>
-  <div class="kanban" style="grid-auto-columns:minmax(232px,1fr)">${colunas}</div>`;
-}
-
 /* ---------- Visão: Capacidade ---------- */
 function vCapacidade() {
   const meta = num(S.config.metaSemanal);
@@ -1245,8 +1312,692 @@ function vCapacidade() {
   }).join('')}</div>`;
 }
 
-const VIEWS = { painel: vPainel, clientes: vClientes, demandas: vDemandas, pacotes: vPacotes, financeiro: vFinanceiro, calendario: vCalendario, capacidade: vCapacidade };
-/* vFunil fica no código, fora do menu e das rotas: #funil cai no Painel. Para religar, volte 'funil' a VISOES e VIEWS. */
+/* ======================================================================
+   Venda: briefing → calculadora → proposta → link → pago (só dono)
+   ====================================================================== */
+
+/* ---------- Texto livre → dados (regra, sem IA). Sempre passa pela tela "Confere". ---------- */
+const NUM_PALAVRA = {
+  um: 1, uma: 1, dois: 2, duas: 2, tres: 3, 'três': 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10,
+  onze: 11, doze: 12, quinze: 15, vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50,
+};
+const RE_NUM = '(\\d{1,4}|um|uma|dois|duas|tr[eê]s|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|quinze|vinte|trinta|quarenta|cinquenta)';
+const RE_ENTREGA = '(reels?|v[ií]deos?|edi[cç](?:[aã]o|[oõ]es)|cortes?|shorts?|stories|tiktoks?|vsls?|an[uú]ncios?|criativos?|motions?|vinhetas?|epis[oó]dios?|podcasts?)';
+function numDe(t) { const k = String(t || '').toLowerCase(); return /^\d+$/.test(k) ? Number(k) : (NUM_PALAVRA[k] ?? NUM_PALAVRA[k.replace('e', 'ê')] ?? null); }
+/* "1.400", "1400", "1.400,50", "800,00", "1,4 mil", "2k" → número. */
+function valorBR(txt, mil) {
+  let t = String(txt).trim();
+  if (/,\d{1,2}$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
+  else if (mil && /,\d$/.test(t)) t = t.replace(',', '.');
+  else t = t.replace(/\./g, '').replace(',', '.');
+  const n = Number(t);
+  if (!Number.isFinite(n)) return null;
+  return mil ? Math.round(n * 1000) : n;
+}
+const ROTULO_ENTREGA = (palavra, qtd) => {
+  const p = palavra.toLowerCase();
+  if (/^reel/.test(p)) return qtd === 1 ? 'Reel editado' : 'Reels editados';
+  if (/^v[ií]deo/.test(p)) return qtd === 1 ? 'vídeo editado' : 'vídeos editados';
+  if (/^edi/.test(p)) return qtd === 1 ? 'edição de vídeo' : 'edições de vídeo';
+  if (/^corte/.test(p)) return qtd === 1 ? 'corte' : 'cortes';
+  if (/^vsl/.test(p)) return qtd === 1 ? 'VSL editada' : 'VSLs editadas';
+  if (/^an[uú]ncio|^criativo/.test(p)) return qtd === 1 ? 'criativo para anúncio' : 'criativos para anúncio';
+  if (/^epis|^podcast/.test(p)) return qtd === 1 ? 'episódio editado' : 'episódios editados';
+  return p;
+};
+function lerBriefing(texto) {
+  const t = String(texto || '').replace(/\s+/g, ' ').trim();
+  const r = { cliente: '', qtd: null, entrega: '', valor: null, prazoDias: null, cidade: '', rodadas: null, complexidade: '', urgente: null, achou: [] };
+  if (!t) return r;
+  let m = t.match(new RegExp(`${RE_NUM}\\s+(?:[\\wÀ-ú]+\\s+){0,2}?${RE_ENTREGA}\\b`, 'i'));
+  if (m) { r.qtd = numDe(m[1]); r.entrega = ROTULO_ENTREGA(m[2], r.qtd); }
+  if (!r.qtd) { m = t.match(new RegExp(`pacote\\s+(?:de\\s+)?${RE_NUM}`, 'i')); if (m) { r.qtd = numDe(m[1]); r.entrega = 'vídeos editados'; } }
+  if (!r.entrega) { m = t.match(new RegExp(`\\b${RE_ENTREGA}\\b`, 'i')); if (m) { r.entrega = ROTULO_ENTREGA(m[1], 1); r.qtd = r.qtd || 1; } }
+  m = t.match(/R\$\s*([\d.]+(?:,\d{1,2})?)\s*(mil\b|k\b)?/i) || t.match(/\b([\d.]+(?:,\d{1,2})?)\s*(mil(?:\s+reais)?\b|k\b|reais|conto)/i);
+  if (m) r.valor = valorBR(m[1], /mil|k/i.test(m[2] || ''));
+  m = t.match(new RegExp(`${RE_NUM}\\s+(dias?|semanas?|m[eê]s(?:es)?)(\\s+[uú]teis)?`, 'i'));
+  if (m) { const n = numDe(m[1]); r.prazoDias = /semana/i.test(m[2]) ? n * 7 : /m[eê]s/i.test(m[2]) ? n * 30 : n; }
+  m = t.match(new RegExp(`${RE_NUM}\\s+(?:rodadas?|revis[oõ]es|revis[aã]o|ajustes?)`, 'i'));
+  if (m) r.rodadas = numDe(m[1]);
+  m = t.match(/\b(?:em|de)\s+((?:S[ãa]o|Santa|Santo|Rio|Belo|Porto|Campo|Feira|Juiz|Ribeir[ãa]o|Vit[óo]ria)\s+(?:d[aeo]s?\s+)?[A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-zà-ú]+|[A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-zà-ú]{2,})\b/);
+  if (m && !/^(Reels?|Pacote|Instagram|Tik|Youtube|YouTube|Janeiro|Fevereiro|Março|Abril|Maio|Junho|Julho|Agosto|Setembro|Outubro|Novembro|Dezembro)$/i.test(m[1])) r.cidade = m[1];
+  m = t.match(/cidade\s*:\s*([^,.;\n]+)/i); if (m) r.cidade = m[1].trim();
+  const tc = t.replace(/\b(Dra?|Sra?|Prof|Profa)\./g, '$1'); // "Dr. Paulo" não corta no ponto
+  m = tc.match(/cliente\s*:\s*([^,.;\n]+)/i)
+    || tc.match(/\b(?:pra|para|pro|pros|pras)\s+(?:(?:uma|um|os|as|o|a|meus|minhas|meu|minha|nossa|nosso)\s+)?((?![\d]|R\$)[^,.;!?\n]{3,60}?)(?=\s+(?:em|de|com|no|na|que|pra|para|até|ate|por)\s|[,.;!?\n]|$)/i);
+  if (m) {
+    const c = m[1].trim();
+    if (!new RegExp(`^${RE_NUM}\\b|^(?:ontem|amanh[ãa]|hoje|semana|m[eê]s|janeiro|dezembro)`, 'i').test(c)) r.cliente = c;
+  }
+  if (/\b(simples|b[áa]sic[oa]|corte seco|s[oó] cortar)\b/i.test(t)) r.complexidade = 'simples';
+  else if (/\b(motion|anima[cç][ãa]o|3d|vfx|efeitos? pesad|complex[oa]|cinematogr)/i.test(t)) r.complexidade = 'alta';
+  else if (/\b(legenda|lettering|trilha|zoom|din[âa]mic)/i.test(t)) r.complexidade = 'media';
+  if (/\b(urgente|urg[êe]ncia|pra ontem|correria|o quanto antes|amanh[ãa])\b/i.test(t)) r.urgente = true;
+  for (const k of ['cliente', 'qtd', 'valor', 'prazoDias', 'cidade', 'rodadas', 'complexidade']) if (r[k] !== null && r[k] !== '') r.achou.push(k);
+  if (r.urgente) r.achou.push('urgente');
+  return r;
+}
+
+/* ---------- Tabela de preço ---------- */
+function tabelaPreco() {
+  const comValor = S.pacotes.filter((p) => num(p.videos) > 0 && num(p.valor) > 0).map((p) => ({ id: p.id, nome: p.nome, videos: num(p.videos), valor: num(p.valor), rodadas: num(p.rodadas) }));
+  const base = comValor.length ? comValor : TABELA_PADRAO.map((p) => Object.assign({ id: '', rodadas: 2 }, p));
+  const avulso = base.filter((p) => p.videos === 1).sort((a, b) => a.valor - b.valor)[0] || { nome: 'Avulso', videos: 1, valor: 100, rodadas: 2, id: '' };
+  const pacotes = base.filter((p) => p.videos > 1).sort((a, b) => a.videos - b.videos);
+  return { avulso, pacotes, padrao: !comValor.length };
+}
+function fatorComplexidade(nivel) {
+  const cfg = Object.assign({}, COMPLEX_PADRAO, S.config.complexidade || {});
+  const f = Number(cfg[nivel]);
+  return Number.isFinite(f) && f > 0 ? f : 1;
+}
+/* Três opções a partir da tabela: avulso, pacote que cobre, pacote + extras. */
+function calcularOpcoes({ qtd, complexidade, urgente, rodadas }) {
+  const n = Math.max(1, Math.round(num(qtd)) || 1);
+  const { avulso, pacotes } = tabelaPreco();
+  const fc = fatorComplexidade(complexidade || 'simples');
+  const urg = urgente ? num(S.config.urgenciaPct) / 100 : 0;
+  const extraRod = num(S.config.extraRodada);
+  const ajusta = (base, rodIncl, videos) => {
+    const comp = base * fc;
+    const comUrg = comp * (1 + urg);
+    const rodExtras = Math.max(0, num(rodadas) - rodIncl);
+    const custoRod = rodExtras * extraRod * videos;
+    return { total: Math.round(comUrg + custoRod), base, comp: Math.round(comp - base), urg: Math.round(comp * urg), rodExtras, custoRod: Math.round(custoRod) };
+  };
+  const ops = [];
+  ops.push(Object.assign({ chave: 'avulso', titulo: 'Avulso', qtd: n, pacoteId: avulso.id, desc: `${n} × ${fmtBRL(avulso.valor)} por vídeo` }, ajusta(avulso.valor * n, avulso.rodadas, n)));
+  const cobre = pacotes.find((p) => p.videos >= n);
+  if (cobre) {
+    ops.push(Object.assign({ chave: 'pacote', titulo: cobre.nome, qtd: cobre.videos, pacoteId: cobre.id, desc: cobre.videos > n ? `Cobre os ${n} e sobram ${cobre.videos - n} vídeo(s)` : `Cobre os ${n} vídeos certinho` }, ajusta(cobre.valor, cobre.rodadas, cobre.videos)));
+  } else if (pacotes.length) {
+    const maior = pacotes[pacotes.length - 1];
+    const vezes = Math.ceil(n / maior.videos);
+    ops.push(Object.assign({ chave: 'pacote', titulo: `${vezes} × ${maior.nome}`, qtd: vezes * maior.videos, pacoteId: maior.id, desc: `${vezes * maior.videos} vídeos no total` }, ajusta(maior.valor * vezes, maior.rodadas, vezes * maior.videos)));
+  } else ops.push({ chave: 'pacote', titulo: 'Pacote', indisponivel: 'Cadastre pacotes na tela Pacotes.' });
+  const abaixo = pacotes.filter((p) => p.videos < n).pop();
+  if (abaixo) {
+    const extras = n - abaixo.videos;
+    ops.push(Object.assign({ chave: 'extras', titulo: `${abaixo.nome} + ${extras} avulso(s)`, qtd: n, pacoteId: abaixo.id, desc: `${abaixo.videos} no pacote + ${extras} × ${fmtBRL(avulso.valor)}` }, ajusta(abaixo.valor + extras * avulso.valor, abaixo.rodadas, n)));
+  } else {
+    ops.push({ chave: 'extras', titulo: 'Pacote + extras', indisponivel: n <= 1 ? 'Para 1 vídeo, o avulso já é a opção.' : `Não há pacote menor que ${n} vídeos: use o avulso ou o pacote que cobre.` });
+  }
+  return ops;
+}
+
+/* ---------- Calculadora ---------- */
+function novaCalc(texto = '', extra = {}) {
+  const lido = lerBriefing(texto);
+  return Object.assign({
+    texto, lido, calculado: !!texto,
+    qtd: lido.qtd, complexidade: lido.complexidade || '', urgente: lido.urgente ? 'sim' : '', rodadas: lido.rodadas,
+    prazoDias: lido.prazoDias, pedidoId: '', clienteNome: '',
+  }, extra);
+}
+function vCalculadora() {
+  const c = UI.calc || (UI.calc = novaCalc());
+  const tab = tabelaPreco();
+  /* "faltou" só enquanto a pergunta não foi respondida. */
+  const vazio = { qtd: !num(c.qtd), complexidade: !c.complexidade, urgente: !c.urgente, rodadas: c.rodadas === null || c.rodadas === undefined || c.rodadas === '' };
+  const faltou = (k) => (vazio[k] ? '<span class="tag atencao">faltou</span>' : '');
+  const perguntas = `<div class="chips-perguntas">
+    <label class="chip-pergunta">${faltou('qtd')}Quantos vídeos? <input type="number" min="1" step="1" data-calc="qtd" value="${esc(c.qtd ?? '')}" placeholder="ex.: 10" aria-label="Quantidade de vídeos"></label>
+    <label class="chip-pergunta">${faltou('complexidade')}Complexidade <select data-calc="complexidade" aria-label="Complexidade">
+      ${[['', 'Escolha'], ...COMPLEXIDADES].map(([k, r]) => `<option value="${k}"${k === c.complexidade ? ' selected' : ''}>${r}</option>`).join('')}</select></label>
+    <label class="chip-pergunta">${faltou('urgente')}Urgente? <select data-calc="urgente" aria-label="Urgência">
+      ${[['', 'Escolha'], ['nao', 'Não'], ['sim', 'Sim']].map(([k, r]) => `<option value="${k}"${k === c.urgente ? ' selected' : ''}>${r}</option>`).join('')}</select></label>
+    <label class="chip-pergunta">${faltou('rodadas')}Rodadas de revisão <input type="number" min="0" step="1" data-calc="rodadas" value="${esc(c.rodadas ?? '')}" placeholder="2" aria-label="Rodadas de revisão"></label>
+  </div>`;
+  let resultado = '';
+  if (c.calculado) {
+    if (!num(c.qtd)) resultado = '<div class="alerta">Diga quantos vídeos são para ver as opções.</div>';
+    else {
+      const ops = calcularOpcoes({ qtd: c.qtd, complexidade: c.complexidade, urgente: c.urgente === 'sim', rodadas: c.rodadas ?? 2 });
+      const avisoUrg = c.urgente === 'sim' && !num(S.config.urgenciaPct) ? '<p class="texto-sec nota">A taxa de urgência está em 0%. Ajuste em Configurações.</p>' : '';
+      const avisoRod = ops.some((o) => o.rodExtras > 0) && !num(S.config.extraRodada) ? '<p class="texto-sec nota">Rodada extra está em R$ 0. Ajuste em Configurações.</p>' : '';
+      resultado = `<div class="opcoes">${ops.map((o, i) => (o.indisponivel
+        ? `<section class="opcao inativa"><p class="sobretitulo">${esc(o.titulo)}</p><p class="texto-sec">${esc(o.indisponivel)}</p></section>`
+        : `<section class="opcao${i === 1 ? ' destaque-opcao' : ''}">
+            <p class="sobretitulo">${['Avulso', 'Pacote que cobre', 'Pacote + extras'][i]}</p>
+            <h3 class="opcao-tit">${esc(o.titulo)}</h3>
+            <p class="opcao-valor mono" data-valor="${o.total}">${fmtBRL(o.total)}</p>
+            <p class="texto-sec">${esc(o.desc)}</p>
+            <ul class="opcao-conta">
+              <li><span>Tabela</span><span class="mono">${fmtBRL(o.base)}</span></li>
+              ${o.comp ? `<li><span>Complexidade (${esc(rotulo(COMPLEXIDADES, c.complexidade))})</span><span class="mono">+ ${fmtBRL(o.comp)}</span></li>` : ''}
+              ${o.urg ? `<li><span>Urgência</span><span class="mono">+ ${fmtBRL(o.urg)}</span></li>` : ''}
+              ${o.custoRod ? `<li><span>${o.rodExtras} rodada(s) extra(s)</span><span class="mono">+ ${fmtBRL(o.custoRod)}</span></li>` : ''}
+            </ul>
+            <button type="button" class="btn ${i === 1 ? 'btn-pri' : 'btn-sec'}" data-acao="calc-proposta" data-opcao="${i}">Virar proposta</button>
+          </section>`)).join('')}</div>${avisoUrg}${avisoRod}`;
+    }
+  }
+  return `${cabecalho('Calculadora', `Preço a partir da sua tabela${tab.padrao ? ' (padrão: avulso R$ 100; 10/20/30 por R$ 800/1.400/1.800)' : ''}. Nada é enviado a ninguém.`)}
+  <section class="card calc-caixa">
+    <label for="calc-texto" class="sobretitulo">Descreva o job</label>
+    <textarea id="calc-texto" data-calc="texto" rows="3" maxlength="2500" placeholder="Ex.: 10 Reels para uma clínica em Teresina, 2 rodadas, 15 dias">${esc(c.texto)}</textarea>
+    <div class="barra-ferramentas" style="margin-top:10px"><button type="button" class="btn btn-pri" data-acao="calc-ler">Calcular preço</button>
+      ${c.pedidoId ? `<span class="texto-sec">Do pedido de ${esc(c.clienteNome || '')}</span>` : ''}
+      ${c.lido.valor ? `<span class="tag">No texto: ${fmtBRL(c.lido.valor)}</span>` : ''}${c.lido.prazoDias ? `<span class="tag">Prazo: ${c.lido.prazoDias} dias</span>` : ''}</div>
+  </section>
+  ${c.calculado ? `<section class="secao"><p class="sobretitulo">O que faltou</p>${perguntas}</section>` : ''}
+  <section class="secao" id="calc-resultado">${resultado}</section>`;
+}
+
+/* ---------- Proposta: dados padrão a partir do que foi confirmado ---------- */
+function tituloProposta(d) {
+  const ent = d.entrega || 'vídeos editados';
+  return num(d.qtd) > 1 ? `Pacote de ${num(d.qtd)} ${ent}` : `${num(d.qtd) || 1} ${ent}`;
+}
+function cronogramaPadrao(prazo) {
+  const p = Math.max(3, Math.round(num(prazo)) || 10);
+  const primeira = Math.max(1, Math.round(p * 0.5));
+  const rev = Math.max(1, Math.round(p * 0.3));
+  const fim = Math.max(1, p - 1 - primeira - rev);
+  return [
+    { etapa: 'Material e referências', dias_uteis: 1, voce_faz: 'Envia os brutos, a logo e 2 ou 3 referências de que gosta.' },
+    { etapa: 'Primeira versão', dias_uteis: primeira, voce_faz: 'Nada: eu edito e mando para você ver.' },
+    { etapa: 'Revisões', dias_uteis: rev, voce_faz: 'Assiste e manda os ajustes num só lugar.' },
+    { etapa: 'Entrega final', dias_uteis: fim, voce_faz: 'Baixa os arquivos prontos para postar.' },
+  ];
+}
+/* Monta a proposta com EXATAMENTE o que foi confirmado no passo 2 (valor, quantidade, prazo, rodadas, cidade, cliente). */
+function propostaDeConfere(d, extra = {}) {
+  const qtd = Math.max(1, Math.round(num(d.qtd)) || 1);
+  const ent = (d.entrega || 'vídeos editados').trim();
+  const prazo = Math.round(num(d.prazoDias)) || null;
+  const rodadas = d.rodadas === null || d.rodadas === '' || d.rodadas === undefined ? 2 : Math.round(num(d.rodadas));
+  const nomeCli = (d.cliente || '').trim();
+  return Object.assign({
+    id: uid('pp'), pedidoId: '', clienteId: '', clienteNome: nomeCli,
+    titulo: (d.titulo || '').trim() || tituloProposta(Object.assign({}, d, { qtd, entrega: ent })),
+    carta: `Oi${nomeCli ? `, ${nomeCli}` : ''}! Obrigado por me chamar. Montei esta proposta com o que você me contou: ${qtd} ${ent}${prazo ? ` em ${prazo} dias` : ''}. Aqui embaixo está o que entra, o prazo de cada etapa e o investimento. Qualquer dúvida, me chama no WhatsApp.`,
+    objetivos: ['Ter vídeos com cara profissional, no padrão da sua marca', 'Prender a atenção nos primeiros segundos', 'Postar com frequência sem você perder tempo editando'],
+    passos: ['Entendo o seu público e as referências que você gosta', 'Edito com ritmo, legenda, trilha e cor', `Ajusto em até ${rodadas} rodada(s) até ficar do seu jeito`],
+    ficha: { entregas: `${qtd} ${ent}`, prazo_dias: prazo, cidade: (d.cidade || '').trim(), tipo: 'Edição de vídeo' },
+    trabalhos: [],
+    entregas: {
+      itens: [{ qtd, descricao: ent, specs: 'Vertical 9:16, legenda, trilha e correção de cor' }],
+      incluido: ['Edição completa com cortes e ritmo', 'Legenda', 'Trilha e efeitos sonoros', 'Correção de cor', `${rodadas} rodada(s) de revisão`],
+      nao_incluido: ['Gravação e captação', 'Roteiro', 'Postagem nas redes'],
+    },
+    cronograma: cronogramaPadrao(prazo),
+    rodadas, valor: d.valor === null || d.valor === '' || d.valor === undefined ? null : num(d.valor),
+    pagamento: '50% para começar e 50% na entrega, por Pix.',
+    validade: addDias(hojeISO(), 15),
+    status: 'rascunho', enviadaEm: null, visualizadaEm: null, aprovadaEm: null, aprovadaPor: '', pagaEm: null, token: '',
+  }, extra);
+}
+const linkProposta = (p) => (p && p.token ? `${URL_PROPOSTA}?t=${encodeURIComponent(p.token)}` : '');
+function tagStatusProp(s) {
+  const cls = s === 'paga' || s === 'aprovada' ? 'ok' : s === 'visualizada' ? 'atencao' : s === 'recusada' ? 'atrasado' : '';
+  return `<span class="tag ${cls}">${esc(rotulo(STATUS_PROP, s || 'rascunho'))}</span>`;
+}
+const proposta = (id) => S.propostas.find((p) => p.id === id);
+const pedido = (id) => S.pedidos.find((p) => p.id === id);
+
+/* ---------- Propostas: lista, assistente de 3 passos e editor ---------- */
+function vPropostas() {
+  if (UI.wiz) return vAssistente();
+  if (UI.propSel && proposta(UI.propSel)) return vEditorProposta(proposta(UI.propSel));
+  UI.propSel = null; UI.rasc = null;
+  const lista = [...S.propostas].sort((a, b) => (b.enviadaEm || b.id).localeCompare(a.enviadaEm || a.id));
+  const abertas = S.propostas.filter((p) => ['enviada', 'visualizada', 'aprovada'].includes(p.status));
+  const pagas = S.propostas.filter((p) => p.status === 'paga');
+  const enviadas = S.propostas.filter((p) => p.status !== 'rascunho');
+  const aviso = avisosBanco.has('propostas') ? '<div class="alerta">O banco ainda não tem a tabela nova de propostas. Rode o schema atualizado no Supabase.</div>' : '';
+  return `${cabecalho('Propostas', 'Conta o job, confere, manda o link e acompanha.', '<button type="button" class="btn btn-pri" data-acao="nova-proposta">Nova proposta</button>')}
+  ${aviso}
+  <div class="grade-cards">
+    ${card('Em aberto', fmtBRL(soma(abertas, (p) => p.valor)), `${abertas.length} proposta(s) esperando`)}
+    ${card('Pagas', fmtBRL(soma(pagas, (p) => p.valor)), `${pagas.length} proposta(s)`)}
+    ${card('Fechamento', enviadas.length ? `${Math.round((S.propostas.filter((p) => ['aprovada', 'paga'].includes(p.status)).length / enviadas.length) * 100)}%` : '—', 'Aprovadas ou pagas ÷ enviadas')}
+  </div>
+  <div class="tabela-envolve secao"><table>
+    <thead><tr><th>Proposta</th><th>Cliente</th><th class="num">Valor</th><th>Status</th><th>Movimento</th></tr></thead>
+    <tbody>${lista.map((p) => `<tr class="clicavel" data-acao="abrir-proposta" data-id="${esc(p.id)}">
+      <td>${esc(p.titulo || 'Sem título')}</td><td><span class="nome-cliente">${esc(p.clienteNome || '—')}</span></td>
+      <td class="num mono">${p.valor === null ? '—' : fmtBRL(p.valor)}</td><td>${tagStatusProp(p.status)}</td>
+      <td class="texto-sec">${esc(movimentoProposta(p))}</td></tr>`).join('')
+      || '<tr><td colspan="5" class="vazio">Nenhuma proposta ainda. Use "Nova proposta".</td></tr>'}</tbody></table></div>`;
+}
+function movimentoProposta(p) {
+  if (p.status === 'paga') return `Paga ${haQuanto(p.pagaEm)}`;
+  if (p.status === 'aprovada') return `Aprovada ${haQuanto(p.aprovadaEm)}${p.aprovadaPor ? ` por ${p.aprovadaPor}` : ''}`;
+  if (p.status === 'visualizada') return `Aberta ${haQuanto(p.visualizadaEm)}`;
+  if (p.status === 'enviada') return `Enviada ${haQuanto(p.enviadaEm)}`;
+  return 'Rascunho';
+}
+function passosWiz(n) {
+  return `<ol class="passos-wiz" aria-label="Passos">${['Briefing', 'Confere', 'Proposta'].map((r, i) => `<li class="${i + 1 === n ? 'atual' : i + 1 < n ? 'feito' : ''}"><span class="mono">0${i + 1}</span>${r}</li>`).join('')}</ol>`;
+}
+function vAssistente() {
+  const w = UI.wiz;
+  if (w.passo === 1) {
+    return `${cabecalho('Nova proposta', 'Passo 1 de 3', '<button type="button" class="btn btn-fantasma" data-acao="wiz-cancelar">Cancelar</button>')}
+    ${passosWiz(1)}
+    <section class="card wiz-caixa">
+      <h2 class="wiz-tit">Me conta do job em uma frase.</h2>
+      <label for="wiz-briefing" class="texto-sec">Quem é o cliente, quantos vídeos, prazo, valor, cidade e rodadas. O que faltar você completa no próximo passo.</label>
+      <textarea id="wiz-briefing" data-wiz="briefing" rows="4" maxlength="2500">${esc(w.briefing || '')}</textarea>
+      <p class="exemplo"><span class="sobretitulo">Exemplo de bom briefing</span>"Pacote de 10 Reels editados para uma clínica odontológica em Teresina, 2 rodadas, 15 dias, R$ 800."</p>
+      <div class="dialogo-rodape"><button type="button" class="btn btn-pri" data-acao="wiz-entender">Continuar →</button></div>
+    </section>`;
+  }
+  const d = w.dados;
+  const linha = (campo, rot, tipo = 'text', extra = '') => `<div class="confere-linha"><label for="wz-${campo}">${rot}</label>
+    <input id="wz-${campo}" type="${tipo}" data-wiz-d="${campo}" value="${esc(d[campo] ?? '')}"${tipo === 'number' ? ' min="0" step="any" inputmode="decimal"' : ''}${extra} autocomplete="off"></div>`;
+  return `${cabecalho('Nova proposta', 'Passo 2 de 3', '<button type="button" class="btn btn-fantasma" data-acao="wiz-cancelar">Cancelar</button>')}
+  ${passosWiz(2)}
+  <section class="card wiz-caixa">
+    <p class="sobretitulo">Confere</p>
+    <h2 class="wiz-tit">Olha o que eu entendi.</h2>
+    <p class="texto-sec">Corrija o que estiver errado. O que ficar aqui vai igualzinho para a proposta.</p>
+    <div class="confere">
+      ${linha('titulo', 'O projeto')}
+      ${linha('cliente', 'Cliente', 'text', ' required')}
+      <div class="confere-linha"><label for="wz-clienteId">Ligar a um cliente do hub</label><select id="wz-clienteId" data-wiz-d="clienteId">
+        ${opcoesClientes(d.clienteId, true, 'Cliente novo (nenhum)').map(([k, r]) => `<option value="${esc(k)}"${k === (d.clienteId || '') ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select></div>
+      ${linha('qtd', 'Quantidade de vídeos', 'number')}
+      ${linha('entrega', 'Tipo de entrega')}
+      ${linha('prazoDias', 'Prazo (dias)', 'number')}
+      ${linha('valor', 'Valor (R$)', 'number')}
+      ${linha('cidade', 'Cidade')}
+      ${linha('rodadas', 'Rodadas de revisão', 'number')}
+    </div>
+    <div class="dialogo-rodape"><button type="button" class="btn btn-fantasma esq" data-acao="wiz-voltar">Corrigir a descrição</button>
+      <button type="button" class="btn btn-pri" data-acao="wiz-gerar">Gerar proposta →</button></div>
+  </section>`;
+}
+function checklistProposta(p) {
+  const itens = [
+    [!!(S.config.fotoUrl && (S.config.nomePublico || '').trim()), 'Sua foto e seu nome na capa', 'Configurações'],
+    [(p.trabalhos || []).some((t) => /^https?:\/\//i.test(t.url || '')), 'Pelo menos 1 trabalho escolhido (até 3)'],
+    [num(p.valor) > 0 && ((p.entregas || {}).itens || []).some((i) => num(i.qtd) > 0), 'Valor e quantidade conferidos'],
+    [!!(S.config.pixChave || '').trim(), 'Chave Pix para o cliente pagar', 'Configurações'],
+    [p.status !== 'rascunho', 'Enviar a proposta'],
+  ];
+  const feitos = itens.filter((i) => i[0]).length;
+  return `<aside class="checklist" aria-label="Antes de enviar">
+    <h2>Antes de enviar</h2>
+    <p class="texto-sec">O cliente vê seu nome, sua foto, seus trabalhos e o Pix nesta página.</p>
+    ${barra((feitos / itens.length) * 100)}
+    <ul>${itens.map(([ok, txt, onde]) => `<li class="${ok ? 'feito' : ''}"><span class="check" aria-hidden="true">${ok ? '✓' : ''}</span><span>${esc(txt)}${!ok && onde ? ` <a href="#configuracoes">(${onde})</a>` : ''}</span></li>`).join('')}</ul>
+    <div class="checklist-acoes">
+      <button type="button" class="btn btn-pri" data-acao="prop-whatsapp">Enviar pelo WhatsApp</button>
+      <button type="button" class="btn btn-sec" data-acao="prop-copiar">Copiar link</button>
+      ${p.status === 'rascunho' ? '<button type="button" class="btn btn-fantasma" data-acao="prop-enviada">Já enviei por outro canal</button>' : ''}
+      ${p.token && p.status !== 'rascunho' ? `<a class="btn btn-fantasma" href="${esc(linkProposta(p))}" target="_blank" rel="noopener noreferrer">Ver como o cliente</a>` : ''}
+      ${p.status !== 'paga' && p.status !== 'rascunho' ? '<button type="button" class="btn btn-sec" data-acao="prop-paga">Marcar como paga</button>' : ''}
+    </div>
+  </aside>`;
+}
+/* Rascunho local da proposta aberta: o que é digitado fica aqui até "Salvar". */
+const CAMPOS_EDITAVEIS = ['titulo', 'clienteNome', 'clienteId', 'carta', 'objetivos', 'passos', 'ficha', 'trabalhos', 'entregas', 'cronograma', 'rodadas', 'valor', 'pagamento', 'validade'];
+function rascunhoDe(p) {
+  if (!UI.rasc || UI.rasc.id !== p.id) {
+    const r = JSON.parse(JSON.stringify(p));
+    r.ficha = Object.assign({ entregas: '', prazo_dias: null, cidade: '', tipo: '' }, r.ficha || {});
+    r.entregas = Object.assign({ itens: [], incluido: [], nao_incluido: [] }, r.entregas || {});
+    r.trabalhos = [0, 1, 2].map((i) => Object.assign({ titulo: '', url: '' }, (r.trabalhos || [])[i] || {}));
+    UI.rasc = r; UI.rascSujo = false;
+  }
+  return UI.rasc;
+}
+function vEditorProposta(p) {
+  const r = rascunhoDe(p);
+  const inp = (path, val, extra = '', tipo = 'text') => `<input type="${tipo}" data-pp="${path}" value="${esc(val ?? '')}"${tipo === 'number' ? ' min="0" step="any" inputmode="decimal"' : ''}${extra} autocomplete="off">`;
+  const area = (path, val, linhas = 3, extra = '') => `<textarea data-pp="${path}" rows="${linhas}"${extra}>${esc(val ?? '')}</textarea>`;
+  const linhas = (arr) => (arr || []).join('\n');
+  const bloco = (n, tit, corpo) => `<section class="bloco-prop" id="bloco-${n}"><p class="sobretitulo"><span class="mono">${String(n).padStart(2, '0')}</span> ${tit}</p>${corpo}</section>`;
+  const link = linkProposta(p);
+  return `${cabecalho(p.titulo || 'Proposta', `${tagStatusProp(p.status)} <span class="texto-sec">${esc(movimentoProposta(p))}</span>`,
+    `<button type="button" class="btn btn-fantasma" data-acao="prop-voltar">← Propostas</button>
+     <button type="button" class="btn btn-perigo" data-acao="prop-excluir">Excluir</button>
+     <button type="button" class="btn btn-pri" data-acao="prop-salvar">Salvar alterações</button>`)}
+  ${UI.rascSujo ? '<div class="alerta">Há alterações não salvas nesta proposta.</div>' : ''}
+  <div class="editor-prop">
+    <div class="editor-blocos">
+      ${bloco(0, 'Capa', `<div class="capa-prev">${fotoPerfil('avatar-g')}<div><p class="sobretitulo">Uma proposta de ${esc(nomePublico())} para você</p>
+        <p class="capa-ola">Olá, ${esc(r.clienteNome || 'cliente')}.</p></div></div>
+        <div class="form-grade"><div class="form-campo"><label>Cliente (como aparece na capa)</label>${inp('clienteNome', r.clienteNome, ' aria-label="Nome do cliente"')}</div>
+        <div class="form-campo"><label>Título</label>${inp('titulo', r.titulo, ' aria-label="Título da proposta"')}</div></div>`)}
+      ${bloco(1, 'Carta', `<div class="form-campo"><label>Mensagem em seu nome</label>${area('carta', r.carta, 4, ' aria-label="Carta"')}</div>
+        <div class="form-grade"><div class="form-campo"><label>O que eu entendi (um por linha)</label>${area('objetivos', linhas(r.objetivos), 3, ' data-tipo="linhas" aria-label="Objetivos"')}</div>
+        <div class="form-campo"><label>Como eu faria (um por linha)</label>${area('passos', linhas(r.passos), 3, ' data-tipo="linhas" aria-label="Como eu faria"')}</div></div>`)}
+      ${bloco(2, 'Ficha', `<div class="form-grade">
+        <div class="form-campo"><label>Prazo (dias)</label>${inp('ficha.prazo_dias', r.ficha.prazo_dias, ' data-tipo="int" aria-label="Prazo em dias"', 'number')}</div>
+        <div class="form-campo"><label>Cidade</label>${inp('ficha.cidade', r.ficha.cidade, ' aria-label="Cidade"')}</div>
+        <div class="form-campo"><label>Tipo de projeto</label>${inp('ficha.tipo', r.ficha.tipo, ' aria-label="Tipo de projeto"')}</div>
+        <div class="form-campo"><label>Entregas</label><p class="mono texto-sec ficha-entregas">${esc(resumoItens(r.entregas.itens) || '—')}</p></div></div>`)}
+      ${bloco(3, 'A prova: até 3 trabalhos', `<p class="texto-sec nota">Cole o link de Reels seus que combinam com este cliente.</p>
+        ${r.trabalhos.map((t, i) => `<div class="form-grade linha-trabalho"><div class="form-campo"><label>Trabalho ${i + 1}: título</label>${inp(`trabalhos.${i}.titulo`, t.titulo, ` aria-label="Título do trabalho ${i + 1}"`)}</div>
+          <div class="form-campo"><label>Link</label>${inp(`trabalhos.${i}.url`, t.url, ` placeholder="https://www.instagram.com/reel/..." aria-label="Link do trabalho ${i + 1}"`, 'url')}</div></div>`).join('')}`)}
+      ${bloco(4, 'Entregas', `<div class="tabela-envolve"><table class="tabela-edit"><thead><tr><th class="num">Qtd.</th><th>Descrição</th><th>Detalhes</th><th></th></tr></thead><tbody>
+        ${r.entregas.itens.map((it, i) => `<tr><td class="num">${inp(`entregas.itens.${i}.qtd`, it.qtd, ` data-tipo="int" class="campo-num" aria-label="Quantidade do item ${i + 1}"`, 'number')}</td>
+          <td>${inp(`entregas.itens.${i}.descricao`, it.descricao, ` aria-label="Descrição do item ${i + 1}"`)}</td><td>${inp(`entregas.itens.${i}.specs`, it.specs, ` aria-label="Detalhes do item ${i + 1}"`)}</td>
+          <td><button type="button" class="btn btn-fantasma btn-mini" data-acao="pp-tirar" data-lista="entregas.itens" data-i="${i}" aria-label="Tirar item ${i + 1}">Tirar</button></td></tr>`).join('')}
+        </tbody></table></div><button type="button" class="btn btn-sec btn-mini" data-acao="pp-mais" data-lista="entregas.itens">+ Item</button>
+        <div class="form-grade" style="margin-top:12px"><div class="form-campo"><label>Incluído (um por linha)</label>${area('entregas.incluido', linhas(r.entregas.incluido), 5, ' data-tipo="linhas" aria-label="Incluído"')}</div>
+        <div class="form-campo"><label>Não incluído (um por linha)</label>${area('entregas.nao_incluido', linhas(r.entregas.nao_incluido), 5, ' data-tipo="linhas" aria-label="Não incluído"')}</div></div>`)}
+      ${bloco(5, 'Cronograma', `<div class="tabela-envolve"><table class="tabela-edit"><thead><tr><th>Etapa</th><th class="num">Dias úteis</th><th>Você nessa etapa</th><th></th></tr></thead><tbody>
+        ${(r.cronograma || []).map((c, i) => `<tr><td>${inp(`cronograma.${i}.etapa`, c.etapa, ` aria-label="Etapa ${i + 1}"`)}</td>
+          <td class="num">${inp(`cronograma.${i}.dias_uteis`, c.dias_uteis, ` data-tipo="int" class="campo-num" aria-label="Dias úteis da etapa ${i + 1}"`, 'number')}</td>
+          <td>${inp(`cronograma.${i}.voce_faz`, c.voce_faz, ` aria-label="O que o cliente faz na etapa ${i + 1}"`)}</td>
+          <td><button type="button" class="btn btn-fantasma btn-mini" data-acao="pp-tirar" data-lista="cronograma" data-i="${i}" aria-label="Tirar etapa ${i + 1}">Tirar</button></td></tr>`).join('')}
+        </tbody></table></div><button type="button" class="btn btn-sec btn-mini" data-acao="pp-mais" data-lista="cronograma">+ Etapa</button>
+        <p class="texto-sec nota">Total: ${soma(r.cronograma || [], (c) => c.dias_uteis)} dias úteis.</p>`)}
+      ${bloco(6, 'Revisões', `<div class="form-grade"><div class="form-campo"><label>Rodadas incluídas</label>${inp('rodadas', r.rodadas, ' data-tipo="int" aria-label="Rodadas incluídas"', 'number')}</div>
+        <p class="texto-sec nota" style="align-self:end">"${num(r.rodadas)} rodada(s) incluída(s). Nada é finalizado sem o seu ok."</p></div>`)}
+      ${bloco(7, 'Investimento', `<div class="form-grade">
+        <div class="form-campo"><label>Total (R$)</label>${inp('valor', r.valor, ' data-tipo="num" aria-label="Valor total"', 'number')}</div>
+        <div class="form-campo"><label>Válida até</label>${inp('validade', r.validade, ' aria-label="Validade"', 'date')}</div>
+        <div class="form-campo inteiro"><label>Pagamento</label>${inp('pagamento', r.pagamento, ' aria-label="Forma de pagamento"')}</div></div>
+        <p class="invest-total mono">${r.valor === null || r.valor === '' ? 'R$ —' : fmtBRL(r.valor)}</p>`)}
+      <p class="texto-sec nota">Link do cliente: <span class="mono">${link ? esc(link) : 'gerado pelo banco ao salvar'}</span>${p.status === 'rascunho' ? ' · só abre depois de enviada' : ''}</p>
+    </div>
+    ${checklistProposta(Object.assign({}, p, r, { status: p.status }))}
+  </div>`;
+}
+function resumoItens(itens) { return (itens || []).filter((i) => num(i.qtd) > 0 || i.descricao).map((i) => `${num(i.qtd)} ${i.descricao || ''}`.trim()).join(' + '); }
+function setCaminho(obj, caminho, valor) {
+  const ks = caminho.split('.');
+  let o = obj;
+  for (let i = 0; i < ks.length - 1; i++) { const k = ks[i]; if (o[k] === undefined || o[k] === null) o[k] = /^\d+$/.test(ks[i + 1]) ? [] : {}; o = o[k]; }
+  o[ks[ks.length - 1]] = valor;
+}
+function getCaminho(obj, caminho) { return caminho.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj); }
+function valorCampoPP(el) {
+  const t = el.dataset.tipo;
+  if (t === 'linhas') return el.value.split('\n').map((x) => x.trim()).filter(Boolean);
+  if (t === 'int') return el.value === '' ? null : Math.round(num(el.value.replace(',', '.')));
+  if (t === 'num') return el.value === '' ? null : num(el.value.replace(',', '.'));
+  return el.value;
+}
+/* Junta o rascunho com a versão atual do banco: só os campos editáveis saem do rascunho. */
+function propostaParaSalvar(atual, r) {
+  const o = Object.assign({}, atual);
+  for (const k of CAMPOS_EDITAVEIS) o[k] = JSON.parse(JSON.stringify(r[k] ?? null));
+  o.trabalhos = (r.trabalhos || []).map((t) => ({ titulo: String(t.titulo || '').trim(), url: String(t.url || '').trim() }))
+    .filter((t) => t.url && /^https?:\/\//i.test(t.url)).slice(0, 3);
+  o.entregas = Object.assign({}, r.entregas, { itens: (r.entregas.itens || []).filter((i) => num(i.qtd) > 0 || String(i.descricao || '').trim()).map((i) => ({ qtd: Math.round(num(i.qtd)), descricao: String(i.descricao || '').trim(), specs: String(i.specs || '').trim() })) });
+  o.ficha = Object.assign({}, r.ficha, { entregas: resumoItens(o.entregas.itens) });
+  o.cronograma = (r.cronograma || []).filter((c) => String(c.etapa || '').trim()).map((c) => ({ etapa: String(c.etapa).trim(), dias_uteis: Math.round(num(c.dias_uteis)), voce_faz: String(c.voce_faz || '').trim() }));
+  return o;
+}
+async function salvarRascunho({ silencioso = false } = {}) {
+  const atual = proposta(UI.propSel);
+  if (!atual || !UI.rasc) return atual || null;
+  const obj = propostaParaSalvar(atual, UI.rasc);
+  const r = await gravar('propostas', obj, atual);
+  if (!r.ok) return null;
+  UI.rasc = null; UI.rascSujo = false;
+  if (!silencioso) toast('Proposta salva.');
+  return proposta(UI.propSel);
+}
+async function mudarStatusProposta(p, campos) {
+  const atual = proposta(p.id) || p;
+  const r = await gravar('propostas', Object.assign({}, atual, campos), atual);
+  return r.ok ? r.obj : null;
+}
+async function mudarPedido(id, campos) {
+  const atual = pedido(id);
+  if (!atual) return true;
+  return (await gravar('pedidos', Object.assign({}, atual, campos), atual)).ok;
+}
+async function copiarTexto(txt) {
+  try { await navigator.clipboard.writeText(txt); return true; } catch {
+    const ta = document.createElement('textarea');
+    ta.value = txt; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    ta.remove();
+    return ok;
+  }
+}
+const soDigitos = (t) => String(t || '').replace(/\D/g, '');
+function numeroWhats(p) {
+  const c = cliente(p.clienteId);
+  let n = soDigitos(c && c.whatsapp);
+  if (n && n.length <= 11) n = `55${n}`;
+  return n;
+}
+async function marcarEnviada(p) {
+  if (p.status !== 'rascunho') return p;
+  const novo = await mudarStatusProposta(p, { status: 'enviada', enviadaEm: new Date().toISOString() });
+  if (novo && novo.pedidoId) await mudarPedido(novo.pedidoId, { status: 'proposta_enviada', propostaId: novo.id });
+  return novo;
+}
+/* Pago: lançamento no Financeiro e, se tiver cliente, o pacote. */
+async function marcarPaga(p) {
+  const c = cliente(p.clienteId);
+  const qtd = soma(((p.entregas || {}).itens) || [], (i) => i.qtd);
+  const pac = S.pacotes.find((x) => num(x.videos) === qtd && qtd > 0);
+  const podePacote = !!c && !!pac && (!c.pacoteId || saldo(c).u === 0 || saldo(c).r === 0);
+  const campos = [
+    { secao: `${p.titulo} · ${p.valor === null ? 'sem valor' : fmtBRL(p.valor)}` },
+    { nome: 'lanc', rotulo: 'Criar lançamento pago no Financeiro?', tipo: 'select', opcoes: [['sim', 'Sim, criar'], ['nao', 'Não']], inteiro: true },
+  ];
+  if (c && pac) {
+    campos.push(podePacote
+      ? { nome: 'pacote', rotulo: `Começar o ${pac.nome} para ${c.nome} hoje?`, tipo: 'select', opcoes: [['sim', 'Sim, saldo 0 de ' + num(pac.videos)], ['nao', 'Não']], inteiro: true }
+      : { secao: `${c.nome} ainda tem saldo no pacote atual. Para trocar, use "Renovar pacote" na ficha do cliente.` });
+  }
+  abrirForm({
+    titulo: 'Marcar como paga',
+    rotuloSalvar: 'Marcar como paga',
+    valores: { lanc: 'sim', pacote: podePacote ? 'sim' : 'nao' },
+    campos,
+    async aoSalvar(v) {
+      const agora = new Date().toISOString();
+      const novo = await mudarStatusProposta(p, { status: 'paga', pagaEm: agora });
+      if (!novo) return false;
+      if (v.lanc === 'sim') {
+        const l = { id: uid('lc'), clienteId: p.clienteId || '', descricao: [p.titulo, p.clienteNome].filter(Boolean).join(' · ') || 'Proposta', valor: num(p.valor), vencimento: hojeISO(), status: 'pago', pagoEm: hojeISO() };
+        if ((await gravar('lancamentos', l, null)).ok) toast('Lançamento criado no Financeiro.');
+      }
+      if (v.pacote === 'sim' && podePacote) {
+        const atualC = cliente(c.id);
+        const r = await gravar('clientes', Object.assign({}, atualC, { pacoteId: pac.id, pacoteInicio: hojeISO(), videosTotal: num(pac.videos), videosUsados: 0, status: 'ativo' }), atualC);
+        if (r.ok) toast(`${pac.nome} começou para ${c.nome}.`);
+      }
+      if (novo.pedidoId) await mudarPedido(novo.pedidoId, { status: 'fechado' });
+      toast('Proposta marcada como paga.');
+      return true;
+    },
+  });
+}
+
+/* ---------- Orçamentos (fila de pedidos) ---------- */
+function vOrcamentos() {
+  const aba = STATUS_PEDIDO.some(([k]) => k === UI.pedAba) ? UI.pedAba : 'novo';
+  const lista = S.pedidos.filter((p) => p.status === aba).sort((a, b) => (b.criadoEm || '').localeCompare(a.criadoEm || ''));
+  const abas = `<div class="abas" role="tablist">${STATUS_PEDIDO.map(([k, r]) => `<button type="button" role="tab" class="aba" aria-selected="${k === aba}" data-acao="ped-aba" data-aba="${k}">${r} <span class="mono">${S.pedidos.filter((p) => p.status === k).length}</span></button>`).join('')}</div>`;
+  const aviso = avisosBanco.has('pedidos') ? '<div class="alerta">O banco ainda não tem a tabela de pedidos. Rode o schema atualizado no Supabase.</div>' : '';
+  const itens = lista.map((p) => {
+    const pr = proposta(p.propostaId);
+    return `<li class="pedido"><div class="pedido-cab"><span class="nome-cliente pedido-nome">${esc(p.nome)}</span><span class="tag">${esc(rotulo(CANAIS, p.canal || 'outro'))}</span>
+        <span class="texto-sec mono">${esc(haQuanto(p.criadoEm))}</span>${pr ? tagStatusProp(pr.status) : ''}</div>
+      <p class="pedido-msg">${esc(p.mensagem || '')}</p>
+      ${p.status === 'perdido' && p.motivoPerda ? `<p class="texto-sec">Motivo: ${esc(p.motivoPerda)}</p>` : ''}
+      <div class="barra-ferramentas">
+        ${p.status === 'novo' || p.status === 'proposta_enviada' ? `<button type="button" class="btn btn-sec btn-mini" data-acao="pedido-calcular" data-id="${esc(p.id)}">Calcular</button>` : ''}
+        ${pr ? `<button type="button" class="btn btn-sec btn-mini" data-acao="abrir-proposta" data-id="${esc(pr.id)}">Ver proposta</button>`
+    : `<button type="button" class="btn btn-pri btn-mini" data-acao="pedido-proposta" data-id="${esc(p.id)}">Fazer proposta</button>`}
+        ${p.status !== 'fechado' ? `<button type="button" class="btn btn-fantasma btn-mini" data-acao="pedido-fechado" data-id="${esc(p.id)}">Fechou</button>` : ''}
+        ${p.status !== 'perdido' ? `<button type="button" class="btn btn-fantasma btn-mini" data-acao="pedido-perdido" data-id="${esc(p.id)}">Perdi</button>` : ''}
+        ${p.status === 'perdido' || p.status === 'fechado' ? `<button type="button" class="btn btn-fantasma btn-mini" data-acao="pedido-reabrir" data-id="${esc(p.id)}">Reabrir</button>` : ''}
+        <button type="button" class="btn btn-fantasma btn-mini" data-acao="pedido-editar" data-id="${esc(p.id)}">Editar</button>
+      </div></li>`;
+  }).join('');
+  const motivos = aba === 'perdido' ? resumoMotivos() : '';
+  return `${cabecalho('Orçamentos', 'Cole a mensagem do cliente. Ela vira briefing, preço e proposta.', '<button type="button" class="btn btn-pri" data-acao="pedido-novo">Novo pedido</button>')}
+  ${aviso}${abas}${motivos}
+  <ul class="lista pedidos">${itens || `<li class="vazio">${aba === 'novo' ? 'Nenhum pedido novo. Use "Novo pedido" e cole a mensagem que chegou.' : 'Nada nesta aba.'}</li>`}</ul>`;
+}
+function resumoMotivos() {
+  const cont = {};
+  S.pedidos.filter((p) => p.status === 'perdido').forEach((p) => { const k = (p.motivoPerda || 'Sem motivo').trim(); cont[k] = (cont[k] || 0) + 1; });
+  const ord = Object.entries(cont).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  return ord.length ? `<p class="texto-sec nota">Onde você mais perde: ${ord.map(([k, n]) => `${esc(k)} (${n})`).join(' · ')}</p>` : '';
+}
+function formPedido(p) {
+  const novo = !p;
+  abrirForm({
+    titulo: novo ? 'Novo pedido' : 'Editar pedido',
+    rotuloSalvar: novo ? 'Salvar e calcular' : 'Salvar',
+    valores: p || { canal: 'whatsapp' },
+    campos: [
+      { nome: 'nome', rotulo: 'Quem pediu', obrigatorio: true, placeholder: 'Nome ou @perfil' },
+      { nome: 'canal', rotulo: 'Chegou por', tipo: 'select', opcoes: CANAIS },
+      { nome: 'mensagem', rotulo: 'Mensagem do cliente (cole aqui)', tipo: 'textarea', linhas: 5, inteiro: true, obrigatorio: true },
+    ],
+    async aoSalvar(v) {
+      const obj = Object.assign({ id: uid('pd'), criadoEm: new Date().toISOString(), status: 'novo', motivoPerda: '', clienteId: '', propostaId: '' }, p || {}, v);
+      const r = await gravar('pedidos', obj, p || null);
+      if (!r.ok) return false;
+      if (novo) {
+        UI.calc = novaCalc(obj.mensagem, { pedidoId: obj.id, clienteNome: obj.nome });
+        UI.visao = 'calculadora';
+        history.replaceState(null, '', `${location.pathname}${location.search}#calculadora`);
+        toast('Pedido salvo. Confira o preço.');
+      }
+      return true;
+    },
+    aoExcluir: novo ? null : async () => {
+      if (!(await confirmar(`Excluir o pedido de ${p.nome}?`))) return false;
+      return apagar('pedidos', p.id);
+    },
+  });
+}
+function formPerdido(p) {
+  abrirForm({
+    titulo: `Perdi o pedido de ${p.nome}`,
+    rotuloSalvar: 'Marcar como perdido',
+    valores: { motivo: p.motivoPerda || '' },
+    campos: [
+      { nome: 'motivoSel', rotulo: 'Motivo', tipo: 'select', obrigatorio: true, opcoes: [['', 'Escolha'], ['Preço', 'Preço'], ['Prazo', 'Prazo'], ['Sumiu / não respondeu', 'Sumiu / não respondeu'], ['Fechou com outro', 'Fechou com outro'], ['Fora do que eu faço', 'Fora do que eu faço'], ['Outro', 'Outro']] },
+      { nome: 'motivo', rotulo: 'Detalhe (obrigatório se "Outro")', inteiro: true },
+    ],
+    async aoSalvar(v) {
+      const motivo = v.motivoSel === 'Outro' ? v.motivo : [v.motivoSel, v.motivo].filter(Boolean).join(': ');
+      if (!v.motivoSel || !motivo.trim()) { toast('Diga o motivo: é assim que você aprende onde perde.', 'atencao'); return false; }
+      return mudarPedido(p.id, { status: 'perdido', motivoPerda: motivo.trim() });
+    },
+  });
+}
+
+/* ---------- Faturamento por cliente ---------- */
+function vFaturamento() {
+  const pagantes = S.clientes.filter((c) => c.status === 'ativo' && (c.pacoteId || S.lancamentos.some((l) => l.clienteId === c.id)))
+    .sort((a, b) => (vencimentoPacote(a) || '9999').localeCompare(vencimentoPacote(b) || '9999'));
+  const pix = (S.config.pixChave || '').trim();
+  const cards = pagantes.map((c) => {
+    const p = pacote(c.pacoteId);
+    const s = saldo(c);
+    const venc = vencimentoPacote(c);
+    const hist = S.lancamentos.filter((l) => l.clienteId === c.id).sort((a, b) => (b.pagoEm || b.vencimento || '').localeCompare(a.pagoEm || a.vencimento || '')).slice(0, 5);
+    const clsSaldo = s.t && s.r === 0 ? 'atrasado' : s.t && s.r <= 2 ? 'atencao' : '';
+    const vencido = venc && venc < hojeISO();
+    return `<article class="fat-card">
+      <div class="fat-cab"><div><h2 class="nome-cliente">${esc(c.nome)}</h2><p class="texto-sec">${p ? esc(p.nome) : 'Sem pacote'}${c.whatsapp ? ` · <span class="mono">${esc(c.whatsapp)}</span>` : ''}</p></div>
+        <p class="fat-valor mono">${p ? fmtBRL(p.valor) : '—'}</p></div>
+      <dl class="dados">
+        <dt>Saldo</dt><dd><span class="mono">${s.u} de ${s.t}</span> · <span class="${clsSaldo ? `cor-${clsSaldo}` : 'texto-sec'}">${s.r} ${s.r === 1 ? 'restante' : 'restantes'}</span>${barra(s.t ? (s.u / s.t) * 100 : 0, clsSaldo)}</dd>
+        <dt>Próxima cobrança</dt><dd class="mono ${vencido ? 'cor-atrasado' : ''}">${venc ? `${fmtData(venc)}${vencido ? ' · vencida' : ''}` : '—'}</dd>
+        <dt>Pix à vista</dt><dd>${pix ? `<span class="mono">${esc(pix)}</span>` : '<a href="#configuracoes">Cadastrar chave Pix</a>'}</dd>
+      </dl>
+      <h3 class="fat-hist-tit">Pagamentos</h3>
+      <ul class="fat-hist">${hist.map((l) => `<li><span class="mono texto-sec">${fmtData(l.pagoEm || l.vencimento)}</span><span>${esc(l.descricao)}</span><span class="mono">${fmtBRL(l.valor)}</span>${tagStatusLanc(l)}</li>`).join('') || '<li class="texto-sec">Nenhum lançamento.</li>'}</ul>
+      <div class="barra-ferramentas">
+        ${pix ? `<button type="button" class="btn btn-sec btn-mini" data-acao="fat-pix" data-id="${esc(c.id)}">Copiar Pix</button>` : ''}
+        ${c.whatsapp ? `<button type="button" class="btn btn-sec btn-mini" data-acao="fat-cobrar" data-id="${esc(c.id)}">Cobrar no WhatsApp</button>` : ''}
+        ${p ? `<button type="button" class="btn btn-fantasma btn-mini" data-acao="renovar-pacote" data-id="${esc(c.id)}">Renovar pacote</button>` : ''}
+      </div></article>`;
+  }).join('');
+  const mensal = soma(pagantes, (c) => (pacote(c.pacoteId) ? pacote(c.pacoteId).valor : 0));
+  return `${cabecalho('Faturamento', 'Um cartão por cliente pagante. O resumo do mês continua no Financeiro.', '<a class="btn btn-sec" href="#financeiro">Ver Financeiro</a>')}
+  <div class="grade-cards">
+    ${card('Clientes pagantes', pagantes.length, 'Ativos com pacote ou lançamento')}
+    ${card('Valor dos pacotes', fmtBRL(mensal), 'Soma dos pacotes atuais')}
+    ${card('Vencem em 7 dias', pagantes.filter((c) => { const v = vencimentoPacote(c); return v && v >= hojeISO() && v <= addDias(hojeISO(), 7); }).length, 'Próximas cobranças')}
+  </div>
+  <div class="fat-grade secao">${cards || '<div class="ficha vazio">Nenhum cliente pagante ativo.</div>'}</div>`;
+}
+
+/* ---------- Configurações (só dono) ---------- */
+function vConfiguracoes() {
+  const c = S.config;
+  const cx = Object.assign({}, COMPLEX_PADRAO, c.complexidade || {});
+  const f = (campo, rot, valor, tipo = 'text', extra = '') => `<div class="form-campo"><label for="cf-${campo}">${rot}</label>
+    <input id="cf-${campo}" name="${campo}" type="${tipo}" value="${esc(valor ?? '')}"${tipo === 'number' ? ' min="0" step="any" inputmode="decimal"' : ''}${extra} autocomplete="off"></div>`;
+  return `${cabecalho('Configurações', 'O que aparece para o cliente na proposta e os ajustes da calculadora.')}
+  <form id="form-config" class="config-form" novalidate>
+    <section class="card"><h2>Perfil público</h2><p class="texto-sec nota">Aparece na capa da proposta.</p>
+      <div class="config-foto">${fotoPerfil('avatar-g')}
+        <div class="form-campo"><label for="cf-arquivo">Enviar foto (JPG ou PNG, até 2 MB)</label><input id="cf-arquivo" type="file" accept="image/jpeg,image/png,image/webp" data-acao-arquivo="foto"></div></div>
+      <div class="form-grade">
+        ${f('fotoUrl', 'Ou cole o link da foto', c.fotoUrl, 'url', ' placeholder="https://..."')}
+        ${f('nomePublico', 'Nome público', c.nomePublico, 'text', ' placeholder="Jefferson Carlos"')}
+        ${f('whatsapp', 'WhatsApp (com DDD)', c.whatsapp, 'tel', ' placeholder="(86) 90000-0000"')}
+        ${f('vagasMes', 'Vagas no mês', c.vagasMes, 'number')}
+        <div class="form-campo"><label for="cf-disponivel">Disponível para novos projetos?</label><select id="cf-disponivel" name="disponivel">
+          <option value="sim"${c.disponivel !== false ? ' selected' : ''}>Sim</option><option value="nao"${c.disponivel === false ? ' selected' : ''}>Não</option></select></div>
+      </div></section>
+    <section class="card"><h2>Pix</h2><p class="texto-sec nota">Usado no "copia e cola" que o cliente recebe depois de aprovar.</p>
+      <div class="form-grade">
+        ${f('pixChave', 'Chave Pix', c.pixChave)}
+        ${f('pixNome', 'Nome do recebedor', c.pixNome, 'text', ' maxlength="25"')}
+        ${f('pixCidade', 'Cidade do recebedor', c.pixCidade, 'text', ' maxlength="15"')}
+      </div></section>
+    <section class="card"><h2>Calculadora</h2><p class="texto-sec nota">Preço = tabela de Pacotes × complexidade + urgência + rodadas extras.</p>
+      <div class="form-grade">
+        ${f('cx_simples', 'Multiplicador: simples', cx.simples, 'number')}
+        ${f('cx_media', 'Multiplicador: média', cx.media, 'number')}
+        ${f('cx_alta', 'Multiplicador: alta', cx.alta, 'number')}
+        ${f('urgenciaPct', 'Urgência (% a mais)', c.urgenciaPct, 'number')}
+        ${f('extraRodada', 'Rodada extra (R$ por vídeo)', c.extraRodada, 'number')}
+      </div></section>
+    <div class="dialogo-rodape"><button type="submit" class="btn btn-pri">Salvar configurações</button></div>
+  </form>`;
+}
+async function salvarConfiguracoes(form) {
+  const fd = new FormData(form);
+  const g = (k) => String(fd.get(k) ?? '').trim();
+  const n = (k, padrao) => { const v = g(k); return v === '' ? padrao : num(v.replace(',', '.')); };
+  const url = g('fotoUrl');
+  if (url && !/^https:\/\//i.test(url)) { toast('O link da foto precisa começar com https://', 'atencao'); return; }
+  const ok = await gravarConfigVarios({
+    fotoUrl: url, nomePublico: g('nomePublico'), whatsapp: g('whatsapp'), vagasMes: g('vagasMes') === '' ? null : Math.round(n('vagasMes', 0)),
+    disponivel: g('disponivel') !== 'nao',
+    pixChave: g('pixChave'), pixNome: g('pixNome'), pixCidade: g('pixCidade'),
+    urgenciaPct: n('urgenciaPct', 0), extraRodada: n('extraRodada', 0),
+    complexidade: { simples: n('cx_simples', 1), media: n('cx_media', 1.2), alta: n('cx_alta', 1.5) },
+  });
+  if (ok) toast('Configurações salvas.');
+  render();
+}
+/* Foto: bucket público "perfil" do Storage (só o dono escreve). */
+async function enviarFoto(arquivo) {
+  if (!arquivo) return;
+  if (!/^image\/(jpeg|png|webp)$/.test(arquivo.type)) { toast('Use uma foto JPG, PNG ou WEBP.', 'atencao'); return; }
+  if (arquivo.size > 2 * 1024 * 1024) { toast('Foto acima de 2 MB. Diminua e tente de novo.', 'atencao'); return; }
+  if (!sb.storage) { toast('Envio de foto indisponível. Cole o link da foto.', 'atencao'); return; }
+  const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[arquivo.type];
+  const caminho = `foto-${Date.now().toString(36)}.${ext}`;
+  let r;
+  try { r = await sb.storage.from('perfil').upload(caminho, arquivo, { upsert: true, contentType: arquivo.type, cacheControl: '3600' }); } catch (e) { r = { error: e }; }
+  if (r.error) { toast(`Foto não enviada: ${msgErro(r.error)}. Você pode colar o link da foto.`, 'erro'); return; }
+  const { data } = sb.storage.from('perfil').getPublicUrl(caminho);
+  if (data && data.publicUrl && (await gravarConfig('fotoUrl', data.publicUrl))) toast('Foto atualizada.');
+  render();
+}
+
+const VIEWS = {
+  studio: vStudio, clientes: vClientes, demandas: vDemandas, pacotes: vPacotes, financeiro: vFinanceiro, calendario: vCalendario, capacidade: vCapacidade,
+  calculadora: vCalculadora, orcamentos: vOrcamentos, propostas: vPropostas, faturamento: vFaturamento, configuracoes: vConfiguracoes,
+};
 const podeVer = (v) => !!VIEWS[v] && (ehDono() || !SO_DONO.has(v));
 
 /* ---------- Render e navegação ---------- */
@@ -1255,7 +2006,7 @@ function render() {
   const main = $('#conteudo');
   const ativo = document.activeElement;
   const foco = ativo && main.contains(ativo) && ativo.dataset ? (ativo.dataset.ui || ativo.dataset.config) : null;
-  if (!podeVer(UI.visao)) UI.visao = 'painel';
+  if (!podeVer(UI.visao)) UI.visao = 'studio';
   main.innerHTML = VIEWS[UI.visao]();
   $('#menu').querySelectorAll('a').forEach((a) => {
     if (a.dataset.visao === UI.visao) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -1268,12 +2019,17 @@ function render() {
   }
 }
 function irPara(visao) {
-  UI.visao = podeVer(visao) ? visao : 'painel';
+  if (visao === 'painel') visao = 'studio'; // endereço antigo
+  UI.visao = podeVer(visao) ? visao : 'studio';
   if (location.hash.slice(1) !== UI.visao) history.replaceState(null, '', `${location.pathname}${location.search}#${UI.visao}`);
   render();
 }
 function montarMenu() {
-  $('#menu').innerHTML = VISOES.filter(([k]) => podeVer(k)).map(([k, r]) => `<li><a href="#${k}" data-visao="${k}">${icone(k)}<span>${r}</span></a></li>`).join('');
+  $('#menu').innerHTML = MENU.map(([grupo, itens]) => {
+    const vis = itens.filter(([k]) => podeVer(k));
+    if (!vis.length) return '';
+    return `${grupo ? `<li class="menu-grupo" aria-hidden="true">${esc(grupo)}</li>` : ''}${vis.map(([k, r]) => `<li><a href="#${k}" data-visao="${k}">${icone(k)}<span>${r}</span></a></li>`).join('')}`;
+  }).join('');
 }
 
 /* ---------- Eventos ---------- */
@@ -1325,18 +2081,166 @@ const ACOES = {
     if (tipo === 'lancamento' && ehDono()) formLancamento(S.lancamentos.find((l) => l.id === id));
     if (tipo === 'evento') formEvento(S.eventos.find((e) => e.id === id));
   },
-  'nova-proposta': soDono(() => formProposta()),
-  'editar-proposta': soDono((el) => formProposta(S.propostas.find((p) => p.id === el.dataset.id))),
-  'virar-cliente': soDono(async (el) => {
-    const p = S.propostas.find((x) => x.id === el.dataset.id);
-    const c = { id: uid('cl'), nome: p.nome, instagram: p.contato && p.contato.startsWith('@') ? p.contato : '', status: 'ativo', inicio: hojeISO(), videosUsados: 0, videosTotal: 0, obs: p.obs || '', estilo: {} };
-    const r = await gravar('clientes', c, null);
+  /* Studio */
+  'editar-disponivel': soDono(() => abrirForm({
+    titulo: 'Disponibilidade',
+    valores: { disponivel: S.config.disponivel === false ? 'nao' : 'sim', vagasMes: S.config.vagasMes },
+    campos: [
+      { nome: 'disponivel', rotulo: 'Aceitando novos projetos?', tipo: 'select', opcoes: [['sim', 'Sim'], ['nao', 'Não, agenda fechada']] },
+      { nome: 'vagasMes', rotulo: 'Vagas no mês', tipo: 'number', passo: '1' },
+    ],
+    aoSalvar: (v) => gravarConfigVarios({ disponivel: v.disponivel !== 'nao', vagasMes: v.vagasMes === null ? null : Math.round(v.vagasMes) }),
+  })),
+  'abrir-calculadora': soDono(() => { UI.calc = null; irPara('calculadora'); }),
+  'abrir-orcamentos': soDono(() => irPara('orcamentos')),
+  /* Calculadora */
+  'calc-ler': soDono(() => {
+    const texto = ($('#calc-texto') || {}).value || '';
+    const ant = UI.calc || {};
+    UI.calc = novaCalc(texto, { pedidoId: ant.pedidoId || '', clienteNome: ant.clienteNome || '' });
+    if (!UI.calc.lido.qtd) toast('Não achei a quantidade de vídeos. Preencha em "O que faltou".', 'atencao');
+    render();
+  }),
+  'calc-proposta': soDono((el) => {
+    const c = UI.calc;
+    const ops = calcularOpcoes({ qtd: c.qtd, complexidade: c.complexidade, urgente: c.urgente === 'sim', rodadas: c.rodadas ?? 2 });
+    const o = ops[Number(el.dataset.opcao)];
+    if (!o || o.indisponivel) return;
+    const lido = c.lido;
+    const ped = pedido(c.pedidoId);
+    const nomeCli = lido.cliente || c.clienteNome || (ped ? ped.nome : '');
+    const dados = {
+      titulo: '', cliente: nomeCli, clienteId: ped && ped.clienteId ? ped.clienteId : clientePorNome(nomeCli), qtd: num(c.qtd), entrega: lido.entrega || 'vídeos editados',
+      prazoDias: c.prazoDias ?? lido.prazoDias, valor: o.total, cidade: lido.cidade, rodadas: c.rodadas ?? lido.rodadas ?? 2,
+    };
+    dados.titulo = o.chave === 'avulso' ? `${num(c.qtd)} ${dados.entrega} (avulso)` : `${o.titulo}: ${num(c.qtd)} ${dados.entrega}`;
+    UI.wiz = { passo: 2, briefing: c.texto, dados, pedidoId: c.pedidoId || '' };
+    irPara('propostas');
+  }),
+  /* Propostas */
+  'nova-proposta': soDono(() => { UI.wiz = { passo: 1, briefing: '', dados: null, pedidoId: '' }; UI.propSel = null; irPara('propostas'); }),
+  'wiz-cancelar': () => { UI.wiz = null; render(); },
+  'wiz-voltar': () => { UI.wiz.passo = 1; render(); },
+  'wiz-entender': () => {
+    const w = UI.wiz;
+    w.briefing = ($('#wiz-briefing') || {}).value || w.briefing || '';
+    if (!w.briefing.trim()) { toast('Escreva o job em uma frase.', 'atencao'); return; }
+    const l = lerBriefing(w.briefing);
+    const ped = pedido(w.pedidoId);
+    const nomeCli = l.cliente || (ped ? ped.nome : '');
+    w.dados = {
+      titulo: '', cliente: nomeCli, clienteId: ped && ped.clienteId ? ped.clienteId : clientePorNome(nomeCli), qtd: l.qtd, entrega: l.entrega || 'vídeos editados',
+      prazoDias: l.prazoDias, valor: l.valor, cidade: l.cidade, rodadas: l.rodadas ?? 2,
+    };
+    w.dados.titulo = tituloProposta(w.dados);
+    w.passo = 2;
+    render();
+  },
+  'wiz-gerar': soDono(async (el) => {
+    const w = UI.wiz;
+    const d = w.dados;
+    if (!String(d.cliente || '').trim()) { toast('Diga o nome do cliente.', 'atencao'); $('#wz-cliente')?.focus(); return; }
+    if (!num(d.qtd)) { toast('Diga quantos vídeos.', 'atencao'); $('#wz-qtd')?.focus(); return; }
+    el.disabled = true;
+    const obj = propostaDeConfere(d, { pedidoId: w.pedidoId || '', clienteId: d.clienteId || '' });
+    const r = await gravar('propostas', obj, null);
+    el.disabled = false;
     if (!r.ok) return;
-    UI.clienteSel = c.id;
-    irPara('clientes');
-    formCliente(r.obj);
+    if (w.pedidoId) await mudarPedido(w.pedidoId, { propostaId: obj.id });
+    UI.wiz = null; UI.propSel = obj.id; UI.rasc = null;
+    toast('Proposta criada. Revise os blocos e envie.');
+    render();
+  }),
+  'abrir-proposta': soDono((el) => { UI.wiz = null; UI.propSel = el.dataset.id; UI.rasc = null; irPara('propostas'); }),
+  'prop-voltar': async () => {
+    if (UI.rascSujo && !(await confirmar('Sair sem salvar as alterações desta proposta?', 'Sair sem salvar'))) return;
+    UI.propSel = null; UI.rasc = null; UI.rascSujo = false; render();
+  },
+  'prop-salvar': soDono(async () => { await salvarRascunho(); render(); }),
+  'pp-mais': (el) => {
+    const r = UI.rasc; if (!r) return;
+    const lista = getCaminho(r, el.dataset.lista);
+    lista.push(el.dataset.lista === 'cronograma' ? { etapa: '', dias_uteis: 1, voce_faz: '' } : { qtd: 1, descricao: '', specs: '' });
+    UI.rascSujo = true; render();
+  },
+  'pp-tirar': (el) => {
+    const r = UI.rasc; if (!r) return;
+    getCaminho(r, el.dataset.lista).splice(Number(el.dataset.i), 1);
+    UI.rascSujo = true; render();
+  },
+  'prop-excluir': soDono(async () => {
+    const p = proposta(UI.propSel); if (!p) return;
+    if (!(await confirmar(`Excluir a proposta "${p.titulo}"? O link deixa de abrir para o cliente.`))) return;
+    if (!(await apagar('propostas', p.id))) return;
+    if (p.pedidoId && pedido(p.pedidoId)) await mudarPedido(p.pedidoId, { propostaId: '', status: 'novo' });
+    UI.propSel = null; UI.rasc = null; UI.rascSujo = false; render();
+  }),
+  'prop-copiar': soDono(async () => {
+    const p = UI.rascSujo ? await salvarRascunho({ silencioso: true }) : proposta(UI.propSel);
+    if (!p) return;
+    const link = linkProposta(p);
+    if (!link) { toast('O banco ainda não gerou o link desta proposta. Clique em Atualizar e tente de novo.', 'atencao'); return; }
+    UI.ultimoCopiado = link;
+    const ok = await copiarTexto(link);
+    toast(ok ? `Link copiado${p.status === 'rascunho' ? '. Ele só abre para o cliente depois de marcar como enviada.' : '.'}` : `Copie o link: ${link}`, ok ? '' : 'atencao');
+    render();
+  }),
+  'prop-enviada': soDono(async () => {
+    const p = UI.rascSujo ? await salvarRascunho({ silencioso: true }) : proposta(UI.propSel);
+    if (p && (await marcarEnviada(p))) toast('Proposta marcada como enviada.');
+    render();
+  }),
+  'prop-whatsapp': soDono(async () => {
+    let p = UI.rascSujo ? await salvarRascunho({ silencioso: true }) : proposta(UI.propSel);
+    if (!p) return;
+    const link = linkProposta(p);
+    if (!link) { toast('O banco ainda não gerou o link desta proposta. Clique em Atualizar e tente de novo.', 'atencao'); return; }
+    const texto = `Oi${p.clienteNome ? `, ${p.clienteNome}` : ''}! Preparei a proposta com tudo o que conversamos: o que entra, o prazo e o investimento. É só abrir: ${link}`;
+    const n = numeroWhats(p);
+    /* Abre antes de gravar: o navegador só deixa abrir janela logo depois do clique. */
+    window.open(`https://wa.me/${n}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
+    p = await marcarEnviada(p);
+    if (p) toast(n ? 'WhatsApp aberto e proposta marcada como enviada.' : 'WhatsApp aberto: escolha a conversa do cliente. Proposta marcada como enviada.');
+    render();
+  }),
+  'prop-paga': soDono(() => { const p = proposta(UI.propSel); if (p) marcarPaga(p); }),
+  /* Orçamentos */
+  'ped-aba': (el) => { UI.pedAba = el.dataset.aba; render(); },
+  'pedido-novo': soDono(() => formPedido()),
+  'pedido-editar': soDono((el) => formPedido(pedido(el.dataset.id))),
+  'pedido-calcular': soDono((el) => {
+    const p = pedido(el.dataset.id); if (!p) return;
+    UI.calc = novaCalc(p.mensagem, { pedidoId: p.id, clienteNome: p.nome });
+    irPara('calculadora');
+  }),
+  'pedido-proposta': soDono((el) => {
+    const p = pedido(el.dataset.id); if (!p) return;
+    if (p.propostaId && proposta(p.propostaId)) { UI.wiz = null; UI.propSel = p.propostaId; UI.rasc = null; irPara('propostas'); return; }
+    UI.wiz = { passo: 1, briefing: p.mensagem, dados: null, pedidoId: p.id }; UI.propSel = null;
+    irPara('propostas');
+  }),
+  'pedido-fechado': soDono(async (el) => { if (await mudarPedido(el.dataset.id, { status: 'fechado' })) toast('Pedido fechado.'); render(); }),
+  'pedido-perdido': soDono((el) => { const p = pedido(el.dataset.id); if (p) formPerdido(p); }),
+  'pedido-reabrir': soDono(async (el) => {
+    const p = pedido(el.dataset.id); if (!p) return;
+    await mudarPedido(p.id, { status: p.propostaId ? 'proposta_enviada' : 'novo', motivoPerda: '' });
+    render();
+  }),
+  /* Faturamento */
+  'fat-pix': soDono(async () => { const ok = await copiarTexto(S.config.pixChave || ''); toast(ok ? 'Chave Pix copiada.' : `Chave Pix: ${S.config.pixChave}`); }),
+  'fat-cobrar': soDono((el) => {
+    const c = cliente(el.dataset.id); if (!c) return;
+    const p = pacote(c.pacoteId); const venc = vencimentoPacote(c);
+    let n = soDigitos(c.whatsapp); if (n && n.length <= 11) n = `55${n}`;
+    const texto = `Oi, ${c.nome}! ${p ? `Seu ${p.nome} (${fmtBRL(p.valor)})` : 'Seu pacote'}${venc ? ` vence em ${fmtData(venc)}` : ' está para renovar'}.${S.config.pixChave ? ` Pix à vista: ${S.config.pixChave}` : ''}`;
+    window.open(`https://wa.me/${n}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
   }),
 };
+function clientePorNome(nome) {
+  const n = String(nome || '').trim().toLowerCase();
+  const c = n && S.clientes.find((x) => x.nome.trim().toLowerCase() === n);
+  return c ? c.id : '';
+}
 
 let arrastando = null;
 function ligarEventos() {
@@ -1359,10 +2263,31 @@ function ligarEventos() {
   });
   main.addEventListener('input', (e) => {
     const el = e.target;
-    if (el.dataset.ui === 'clienteBusca') { UI.clienteBusca = el.value; render(); }
+    if (el.dataset.ui === 'clienteBusca') { UI.clienteBusca = el.value; render(); return; }
+    /* Telas de venda: guarda o que foi digitado sem redesenhar (o tempo real não apaga nada). */
+    if (el.dataset.wiz && UI.wiz) { UI.wiz[el.dataset.wiz] = el.value; return; }
+    if (el.dataset.wizD && UI.wiz && UI.wiz.dados) {
+      const k = el.dataset.wizD;
+      UI.wiz.dados[k] = ['qtd', 'prazoDias', 'valor', 'rodadas'].includes(k) ? (el.value === '' ? null : num(el.value.replace(',', '.'))) : el.value;
+      return;
+    }
+    if (el.dataset.pp && UI.rasc) { setCaminho(UI.rasc, el.dataset.pp, valorCampoPP(el)); UI.rascSujo = true; return; }
+    if (el.dataset.calc === 'texto' && UI.calc) { UI.calc.texto = el.value; }
+  });
+  main.addEventListener('submit', async (e) => {
+    if (e.target.id === 'form-config') { e.preventDefault(); if (ehDono()) await salvarConfiguracoes(e.target); }
   });
   main.addEventListener('change', async (e) => {
     const el = e.target;
+    if (el.dataset.wizD || el.dataset.wiz || el.dataset.pp) return; // já guardado no input
+    if (el.dataset.acaoArquivo === 'foto') { if (ehDono()) await enviarFoto(el.files && el.files[0]); return; }
+    if (el.dataset.calc && UI.calc) {
+      const k = el.dataset.calc;
+      if (k === 'texto') return;
+      UI.calc[k] = ['qtd', 'rodadas'].includes(k) ? (el.value === '' ? null : Math.round(num(el.value))) : el.value;
+      render();
+      return;
+    }
     if (el.dataset.ui && el.dataset.ui !== 'clienteBusca') { UI[el.dataset.ui] = el.value; salvarPreferencias(); render(); return; }
     if (el.dataset.config) {
       if (!ehDono()) return;
@@ -1383,7 +2308,7 @@ function ligarEventos() {
     }
   });
 
-  /* Arrastar e soltar (demandas e propostas) */
+  /* Arrastar e soltar (demandas) */
   main.addEventListener('dragstart', (e) => {
     const c = e.target.closest('[data-drag]');
     if (!c) return;
@@ -1412,16 +2337,7 @@ function ligarEventos() {
     e.preventDefault();
     const { tipo, id } = arrastando;
     arrastando = null;
-    if (tipo === 'demanda') { await moverDemanda(S.demandas.find((d) => d.id === id), col.dataset.coluna); return; }
-    if (!ehDono()) { toast('Só o dono altera propostas.', 'atencao'); return; }
-    const p = S.propostas.find((x) => x.id === id);
-    if (!p || p.etapa === col.dataset.coluna) return;
-    const pend = pendentes.get(`propostas:${p.id}`);
-    const local = Object.assign({}, p, { etapa: col.dataset.coluna });
-    trocarNoEstado('propostas', local);
-    render();
-    await gravar('propostas', local, pend ? pend.antigo : p, { manterNaTela: true });
-    render();
+    if (tipo === 'demanda') await moverDemanda(S.demandas.find((d) => d.id === id), col.dataset.coluna);
   });
 
   /* Topo: atualizar, reenviar pendentes, sair */
@@ -1548,7 +2464,8 @@ async function entrar(sessao) {
   }
   mostrarTela('app');
   ligarAoVivo();
-  irPara(location.hash.slice(1) || 'painel');
+  irPara(location.hash.slice(1) || 'studio');
+  if (avisosBanco.size) toast(`O banco ainda não tem: ${[...avisosBanco].join(', ')}. Rode o schema atualizado no Supabase.`, 'atencao');
 }
 async function sair() {
   if (pendentes.size && !(await confirmar(`Há ${pendentes.size} alteração(ões) não salva(s) que serão perdidas. Sair mesmo assim?`, 'Sair'))) return;
