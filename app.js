@@ -22,6 +22,10 @@ const STATUS_CLIENTE = [['ativo', 'Ativo'], ['cortesia', 'Cortesia / troca'], ['
 const FILTRO_CLIENTES = [['ativo', 'Ativos'], ['cortesia', 'Cortesia / troca'], ['pausado', 'Pausados'], ['encerrado', 'Encerrados'], ['todos', 'Todos']];
 const NOME_DONO = 'Jefferson';
 const STATUS_LANC = [['pendente', 'Pendente'], ['pago', 'Pago']];
+/* Tipo de serviço da demanda e contrato do cliente (Pacote ou Por job). */
+const TIPOS_SERVICO = [['reels', 'Reels'], ['vsl', 'VSL'], ['criativo', 'Criativo'], ['corte', 'Corte'], ['podcast', 'Podcast'], ['outro', 'Outro']];
+const CONTRATOS = [['pacote', 'Pacote (saldo de vídeos)'], ['job', 'Por job (cobra cada job)']];
+const FORMAS_PAGAMENTO = [['', 'Não definida'], ['Pix à vista', 'Pix à vista'], ['50% no início e 50% na entrega', '50% no início e 50% na entrega'], ['Pix na entrega', 'Pix na entrega'], ['Outra', 'Outra']];
 
 const ICONES = {
   painel: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -57,12 +61,13 @@ const MAPA = {
   clientes: [['id', 'id', 'txt'], ['nome', 'nome', 'txt'], ['instagram', 'instagram', 'txt'], ['whatsapp', 'whatsapp', 'txt'], ['email', 'email', 'txt'],
     ['nicho', 'nicho', 'txt'], ['inicio', 'inicio', 'data'], ['status', 'status', 'txt'], ['pacoteId', 'pacote_id', 'ref'], ['pacoteInicio', 'pacote_inicio', 'data'],
     ['videosUsados', 'videos_usados', 'int'], ['videosTotal', 'videos_total', 'int'], ['estilo', 'estilo', 'json'], ['pastaBruto', 'pasta_bruto', 'txt'],
-    ['pastaEntrega', 'pasta_entrega', 'txt'], ['obs', 'obs', 'txt']],
+    ['pastaEntrega', 'pasta_entrega', 'txt'], ['obs', 'obs', 'txt'], ['contrato', 'contrato', 'txt']],
   demandas: [['id', 'id', 'txt'], ['titulo', 'titulo', 'txt'], ['clienteId', 'cliente_id', 'ref'], ['prazo', 'prazo', 'data'], ['etapa', 'etapa', 'txt'],
     ['rodada', 'rodada', 'int'], ['limite', 'limite', 'int'], ['horas', 'horas', 'num'], ['prioridade', 'prioridade', 'txt'],
-    ['obs', 'obs', 'txt'], ['criado', 'criado', 'data'], ['aprovadoEm', 'aprovado_em', 'data0'], ['baixouSaldo', 'baixou_saldo', 'bool'], ['pacoteFechado', 'pacote_fechado', 'bool']],
+    ['obs', 'obs', 'txt'], ['criado', 'criado', 'data'], ['aprovadoEm', 'aprovado_em', 'data0'], ['baixouSaldo', 'baixou_saldo', 'bool'], ['pacoteFechado', 'pacote_fechado', 'bool'],
+    ['tipo', 'tipo', 'txt'], ['avulso', 'avulso', 'bool']],
   lancamentos: [['id', 'id', 'txt'], ['clienteId', 'cliente_id', 'ref'], ['descricao', 'descricao', 'txt'], ['valor', 'valor', 'num'], ['vencimento', 'vencimento', 'data'],
-    ['status', 'status', 'txt'], ['pagoEm', 'pago_em', 'data0']],
+    ['status', 'status', 'txt'], ['pagoEm', 'pago_em', 'data0'], ['demandaId', 'demanda_id', 'ref'], ['forma', 'forma', 'txt']],
   eventos: [['id', 'id', 'txt'], ['titulo', 'titulo', 'txt'], ['tipo', 'tipo', 'txt'], ['data', 'data', 'data'], ['hora', 'hora', 'txt'], ['obs', 'obs', 'txt']],
   /* Proposta (só dono). O token é gerado pelo banco; visualizada/aprovada vêm das funções públicas. */
   propostas: [['id', 'id', 'txt'], ['token', 'token', 'txt'], ['pedidoId', 'pedido_id', 'ref'], ['clienteId', 'cliente_id', 'ref'], ['clienteNome', 'cliente_nome', 'txt'],
@@ -161,6 +166,8 @@ function objDe(ent, linha) {
   const o = {};
   for (const [campo, col, tipo] of MAPA[ent]) o[campo] = doBanco(linha[col], tipo);
   if (ent === 'clientes') o.estilo = Object.assign({ fonte: '', lut: '', legenda: '', trilha: '', referencias: '', skills: '' }, o.estilo || {});
+  if (ent === 'clientes' && o.contrato !== 'job') o.contrato = 'pacote';
+  if (ent === 'demandas' && !TIPOS_SERVICO.some(([k]) => k === o.tipo)) o.tipo = 'reels';
   return o;
 }
 function configDe(linha, tabela) {
@@ -220,6 +227,22 @@ function soma(lista, f) { return lista.reduce((a, x) => a + num(f(x)), 0); }
 function receitaPaga(filtro) { return soma(S.lancamentos.filter((l) => l.status === 'pago' && filtro(l)), (l) => l.valor); }
 function mesPagamento(l) { return mesDe(l.pagoEm) || mesDe(l.vencimento); }
 function vencimentoPacote(c) { const p = pacote(c.pacoteId); return p && ehISO(c.pacoteInicio) && num(p.validade) > 0 ? addDias(c.pacoteInicio, num(p.validade)) : null; }
+/* Contrato: "Pacote" (saldo de vídeos) ou "Por job" (cada job cobrado à parte). */
+const porJob = (c) => !!c && c.contrato === 'job';
+function contratoTexto(c) {
+  if (!c) return '—';
+  if (porJob(c)) return 'Por job';
+  const p = pacote(c.pacoteId);
+  if (!p) return 'Pacote (nenhum escolhido)';
+  const s = saldo(c);
+  return `${p.nome} (${s.u}/${s.t})`;
+}
+function tagContrato(c) { return `<span class="tag tag-contrato${porJob(c) ? ' job' : ''}">${esc(contratoTexto(c))}</span>`; }
+/* Job avulso: marcado na demanda ou de cliente "Por job". Nunca baixa saldo de pacote (regra no banco). */
+const ehJob = (d) => !!d && (d.avulso || porJob(cliente(d.clienteId)));
+const lancDoJob = (id) => S.lancamentos.filter((l) => l.demandaId === id);
+function tagTipo(t) { return `<span class="tag tag-tipo">${esc(rotulo(TIPOS_SERVICO, t || 'reels'))}</span>`; }
+function tagAvulso(d) { return ehJob(d) ? '<span class="tag tag-avulso">Avulso</span>' : ''; }
 
 function tagStatusLanc(l) {
   const s = statusLanc(l);
@@ -645,8 +668,56 @@ async function gravarDemanda(obj, antigo, opcoes) {
   const r = await gravar('demandas', obj, antigo, opcoes);
   if (!r.ok) return null;
   await recarregarClientes([antes && antes.clienteId, r.obj.clienteId]);
+  /* Job avulso: o banco ajusta valor e vencimento do lançamento pendente; traz para a tela. */
+  if (ehDono() && (ehJob(r.obj) || (antes && ehJob(antes)))) await recarregarLancamentosDoJob(r.obj.id);
   avisosDemanda(antes, r.obj);
   return r.obj;
+}
+async function recarregarLancamentosDoJob(id) {
+  if (!ehDono() || !id) return;
+  const { data, error } = await sb.from('lancamentos').select('*').eq('demanda_id', id);
+  if (error) { toast(`Financeiro não atualizado na tela: ${msgErro(error)}. Clique em Atualizar.`, 'atencao'); return; }
+  S.lancamentos = S.lancamentos.filter((l) => l.demandaId !== id || pendentes.has(`lancamentos:${l.id}`));
+  data.forEach((l) => { if (!pendentes.has(`lancamentos:${l.id}`)) trocarNoEstado('lancamentos', objDe('lancamentos', l)); });
+}
+/* Novo job avulso (só dono): demanda + valor + lançamento a receber, numa transação no banco. */
+function formJob(clientePadrao = '') {
+  if (!ehDono()) return;
+  if (!S.clientes.length) { toast('Cadastre um cliente antes de criar o job.', 'atencao'); return; }
+  abrirForm({
+    titulo: 'Novo job avulso',
+    rotuloSalvar: 'Criar job',
+    valores: { clienteId: clientePadrao, tipo: 'vsl', forma: '' },
+    campos: [
+      { nome: 'clienteId', rotulo: 'Cliente', tipo: 'select', obrigatorio: true, opcoes: opcoesClientes(clientePadrao) },
+      { nome: 'tipo', rotulo: 'Tipo de serviço', tipo: 'select', opcoes: TIPOS_SERVICO },
+      { nome: 'titulo', rotulo: 'Título', obrigatorio: true, inteiro: true, placeholder: 'Ex.: VSL Camila - Lead 1' },
+      { nome: 'valor', rotulo: 'Valor do job (R$)', tipo: 'number', obrigatorio: true },
+      { nome: 'prazo', rotulo: 'Prazo (vira o vencimento)', tipo: 'date' },
+      { nome: 'forma', rotulo: 'Forma de pagamento', tipo: 'select', opcoes: FORMAS_PAGAMENTO, inteiro: true },
+    ],
+    async aoSalvar(v) {
+      if (!(num(v.valor) > 0)) { toast('Informe o valor do job.', 'atencao'); return false; }
+      const { data, error } = await sb.rpc('criar_job_avulso', {
+        p_cliente: v.clienteId, p_tipo: v.tipo || 'vsl', p_titulo: v.titulo, p_valor: num(v.valor), p_prazo: v.prazo || null, p_forma: v.forma || null,
+      });
+      if (error) { toast(`Job não criado: ${msgErro(error)}`, 'erro'); return false; }
+      try { await carregarTudo(); } catch (e) { toast(`Job criado, mas a tela não atualizou: ${msgErro(e)}. Clique em Atualizar.`, 'atencao'); }
+      UI.ultimoJob = data;
+      toast(`Job criado: ${fmtBRL(v.valor)} a receber de ${nomeCliente(v.clienteId)} no Financeiro.`);
+      return true;
+    },
+  });
+}
+/* Job avulso que já tem valor mas ainda não tem lançamento (ex.: demanda antiga marcada como avulsa). */
+async function lancarJob(d) {
+  if (!ehDono() || !d) return;
+  if (!(await confirmar(`Lançar ${fmtBRL(d.valor)} a receber de ${nomeCliente(d.clienteId)} no Financeiro, com vencimento ${ehISO(d.prazo) ? fmtData(d.prazo) : 'hoje'}?`, 'Lançar'))) return;
+  const { error } = await sb.rpc('job_avulso_lancar', { p_demanda: d.id, p_forma: null });
+  if (error) { toast(`Não lançou: ${msgErro(error)}`, 'erro'); return; }
+  await recarregarLancamentosDoJob(d.id);
+  toast('Lançamento a receber criado.');
+  render();
 }
 /* Arrastar ou trocar etapa na lista: muda na tela na hora e grava. Se falhar, fica na tela como pendente. */
 async function moverDemanda(d, nova) {
@@ -670,11 +741,17 @@ function formDemanda(d, clientePadrao = '') {
     return;
   }
   const nova = !d;
-  const base = d || { clienteId: clientePadrao || UI.demFiltro || '', etapa: 'bruto', prioridade: 'media', rodada: 0 };
+  const dono = ehDono();
+  const base = d || { clienteId: clientePadrao || UI.demFiltro || '', etapa: 'bruto', prioridade: 'media', rodada: 0, tipo: 'reels' };
+  const novaDeJob = nova && porJob(cliente(base.clienteId));
+  const valores = Object.assign({}, base, { avulso: (base.avulso || novaDeJob) ? 'sim' : 'nao' });
   const detalhes = [
     { nome: 'etapa', rotulo: 'Etapa', tipo: 'select', opcoes: ETAPAS },
     { nome: 'prioridade', rotulo: 'Prioridade', tipo: 'select', opcoes: PRIORIDADES },
-    ...(ehDono() ? [{ nome: 'valor', rotulo: 'Valor (R$)', tipo: 'number' }] : []),
+    ...(dono ? [
+      { nome: 'avulso', rotulo: 'Contrato desta demanda', tipo: 'select', opcoes: [['nao', 'Conta no pacote do cliente'], ['sim', 'Job avulso (cobra à parte, não baixa saldo)']] },
+      { nome: 'valor', rotulo: 'Valor (R$)', tipo: 'number' },
+    ] : []),
     { nome: 'horas', rotulo: 'Tempo gasto (horas)', tipo: 'number', passo: '0.25' },
     { nome: 'rodada', rotulo: 'Rodada de revisão atual', tipo: 'number', passo: '1' },
     { nome: 'limite', rotulo: 'Limite de rodadas', tipo: 'number', passo: '1', placeholder: 'Do pacote do cliente' },
@@ -682,10 +759,11 @@ function formDemanda(d, clientePadrao = '') {
   ];
   abrirForm({
     titulo: nova ? 'Nova demanda' : 'Editar demanda',
-    valores: base,
+    valores,
     campos: [
       { nome: 'titulo', rotulo: 'Título', obrigatorio: true, inteiro: true, placeholder: 'Ex.: Reels do procedimento' },
       { nome: 'clienteId', rotulo: 'Cliente', tipo: 'select', obrigatorio: true, opcoes: opcoesClientes(base.clienteId) },
+      { nome: 'tipo', rotulo: 'Tipo de serviço', tipo: 'select', opcoes: TIPOS_SERVICO },
       { nome: 'prazo', rotulo: 'Prazo', tipo: 'date', obrigatorio: true },
       { detalhes: 'Mais detalhes (opcional)', aberto: !nova, campos: detalhes },
     ],
@@ -693,23 +771,37 @@ function formDemanda(d, clientePadrao = '') {
       if (v.limite === null) { const p = pacote(cliente(v.clienteId)?.pacoteId); v.limite = p ? num(p.rodadas) : 2; }
       v.rodada = v.rodada ?? 0;
       v.etapa = v.etapa || 'bruto';
+      v.tipo = v.tipo || 'reels';
+      if (dono) v.avulso = v.avulso === 'sim'; else delete v.avulso; // só o dono marca job avulso (o banco garante)
       if (nova) {
         const obj = Object.assign({ id: uid('dm'), criado: hojeISO() }, v);
-        if (!(await gravarDemanda(obj, null))) return false;
-        toast('Demanda criada.');
+        const salvo = await gravarDemanda(obj, null);
+        if (!salvo) return false;
+        toast(dono && ehJob(salvo) && num(salvo.valor) > 0
+          ? 'Demanda criada como job avulso. Para lançar o valor a receber, use "Lançar a receber" em Pacotes > Jobs avulsos (ou crie pelo botão "Novo job avulso").'
+          : 'Demanda criada.', dono && ehJob(salvo) && num(salvo.valor) > 0 ? 'atencao' : '');
       } else {
         const atual = S.demandas.find((x) => x.id === d.id) || d;
         const p = pendentes.get(`demandas:${d.id}`);
         const obj = Object.assign({}, atual, v);
-        if (!(await gravarDemanda(obj, p ? p.antigo : atual))) return false;
+        const salvo = await gravarDemanda(obj, p ? p.antigo : atual);
+        if (!salvo) return false;
+        if (dono && ehJob(salvo) && num(salvo.valor) > 0 && !lancDoJob(salvo.id).length) {
+          toast('Este job ainda não tem lançamento a receber. Em Pacotes > Jobs avulsos, use "Lançar a receber".', 'atencao');
+        }
       }
       return true;
     },
     aoExcluir: nova ? null : async () => {
       const contada = d.baixouSaldo && !d.pacoteFechado;
-      if (!(await confirmar(`Excluir a demanda "${d.titulo}"?${contada ? ' Ela já foi contada no pacote: 1 vídeo volta para o saldo do cliente.' : ''}`))) return false;
+      const pend = dono ? lancDoJob(d.id).filter((l) => l.status !== 'pago') : [];
+      const pagos = dono ? lancDoJob(d.id).filter((l) => l.status === 'pago') : [];
+      const extraFin = `${pend.length ? ` O lançamento pendente de ${fmtBRL(soma(pend, (l) => l.valor))} sai do Financeiro.` : ''}${pagos.length ? ' O que já foi pago continua no Financeiro.' : ''}`;
+      if (!(await confirmar(`Excluir a demanda "${d.titulo}"?${contada ? ' Ela já foi contada no pacote: 1 vídeo volta para o saldo do cliente.' : ''}${extraFin}`))) return false;
       if (!(await apagar('demandas', d.id))) return false;
       if (contada) await recarregarClientes([d.clienteId]); // o banco devolveu o vídeo (trigger ao apagar)
+      /* O banco apagou o pendente do job e soltou o pago (on delete set null). */
+      if (dono) S.lancamentos = S.lancamentos.filter((l) => !(l.demandaId === d.id && l.status !== 'pago')).map((l) => (l.demandaId === d.id ? Object.assign({}, l, { demandaId: '' }) : l));
       return true;
     },
   });
@@ -719,7 +811,7 @@ function formCliente(c) {
   if (!ehDono()) { toast('Só o dono altera clientes.', 'atencao'); return; }
   const nova = !c;
   const base = c ? Object.assign({}, c, Object.fromEntries(Object.entries(c.estilo || {}).map(([k, v]) => [`estilo_${k}`, v])))
-    : { status: 'ativo', inicio: hojeISO(), videosUsados: 0 };
+    : { status: 'ativo', inicio: hojeISO(), videosUsados: 0, contrato: 'pacote' };
   abrirForm({
     titulo: nova ? 'Novo cliente' : `Editar ${c.nome}`,
     valores: base,
@@ -732,8 +824,9 @@ function formCliente(c) {
       { nome: 'nicho', rotulo: 'Nicho' },
       { nome: 'inicio', rotulo: 'Data de início', tipo: 'date' },
       { nome: 'status', rotulo: 'Status', tipo: 'select', opcoes: STATUS_CLIENTE },
-      { secao: 'Pacote' },
-      { nome: 'pacoteId', rotulo: 'Pacote atual', tipo: 'select', opcoes: [['', 'Nenhum']].concat(S.pacotes.map((p) => [p.id, p.nome])) },
+      { secao: 'Contrato' },
+      { nome: 'contrato', rotulo: 'Como este cliente paga', tipo: 'select', opcoes: CONTRATOS, inteiro: true },
+      { nome: 'pacoteId', rotulo: 'Pacote atual (se for Pacote)', tipo: 'select', opcoes: [['', 'Nenhum']].concat(S.pacotes.map((p) => [p.id, p.nome])) },
       { nome: 'pacoteInicio', rotulo: 'Início do pacote', tipo: 'date' },
       { nome: 'videosUsados', rotulo: 'Vídeos usados', tipo: 'number', passo: '1' },
       { nome: 'videosTotal', rotulo: 'Vídeos no pacote', tipo: 'number', passo: '1', placeholder: 'Do pacote' },
@@ -806,6 +899,7 @@ function formLancamento(l, padrao = {}) {
       { nome: 'vencimento', rotulo: 'Vencimento', tipo: 'date', obrigatorio: true },
       { nome: 'status', rotulo: 'Status', tipo: 'select', opcoes: STATUS_LANC },
       { nome: 'pagoEm', rotulo: 'Data do pagamento', tipo: 'date' },
+      { nome: 'forma', rotulo: 'Forma de pagamento', inteiro: true, placeholder: 'Ex.: Pix à vista' },
     ],
     async aoSalvar(v) {
       if (v.status === 'pago' && !v.pagoEm) v.pagoEm = hojeISO();
@@ -849,8 +943,8 @@ function formEvento(ev, data) {
 function cabecalho(titulo, sub, acoes = '') {
   return `<div class="cabecalho"><div><h1>${esc(titulo)}</h1>${sub ? `<p>${sub}</p>` : ''}</div><div class="barra-ferramentas">${acoes}</div></div>`;
 }
-function card(rot, valor, sub = '', extra = '', cls = '') {
-  return `<section class="card"><div class="card-rotulo">${rot}</div><div class="card-valor ${cls}">${valor}</div>${sub ? `<div class="card-sub">${sub}</div>` : ''}${extra}</section>`;
+function card(rot, valor, sub = '', extra = '', cls = '', clsCard = '') {
+  return `<section class="card${clsCard ? ` ${clsCard}` : ''}"><div class="card-rotulo">${rot}</div><div class="card-valor ${cls}">${valor}</div>${sub ? `<div class="card-sub">${sub}</div>` : ''}${extra}</section>`;
 }
 function barra(pct, cls = '') { return `<div class="barra ${cls}" role="presentation"><span style="width:${Math.max(0, Math.min(100, pct)).toFixed(1)}%"></span></div>`; }
 
@@ -905,12 +999,23 @@ function seloDisponivel() {
     ? `<button type="button" class="selo${disp ? ' ligado' : ''}" data-acao="editar-disponivel" title="Mudar disponibilidade e vagas">${dentro}</button>`
     : `<span class="selo${disp ? ' ligado' : ''}">${dentro}</span>`;
 }
-function fotoPerfil(cls = '', { inicial = '' } = {}) {
+/* Foto de quem está logado (perfis.foto_url). O dono, sem foto própria, usa a da capa da proposta. */
+function minhaFoto() { return (EU && EU.fotoUrl) || (ehDono() ? S.config.fotoUrl : '') || ''; }
+const urlSegura = (u) => /^https:\/\//i.test(u || '') || /^blob:/i.test(u || '');
+function fotoPerfil(cls = '', { url = minhaFoto(), letra = '', selo = true } = {}) {
   const disp = S.config.disponivel !== false;
-  const url = inicial ? '' : S.config.fotoUrl; // editor: a inicial dela, sem a foto do dono
-  const seguro = /^https?:\/\//i.test(url || '') || /^blob:/i.test(url || '');
-  const dentro = seguro ? `<img src="${esc(url)}" alt="">` : `<span>${esc((inicial || nomePublico()).charAt(0).toUpperCase())}</span>`;
-  return `<span class="avatar ${cls}" aria-hidden="true">${dentro}<i class="${disp ? 'ok' : ''}"></i></span>`;
+  /* A inicial fica embaixo; se o link da foto não abrir, a imagem sai e a inicial aparece. */
+  const inicial = `<span>${esc((letra || nomePublico()).charAt(0).toUpperCase())}</span>`;
+  const dentro = urlSegura(url) ? `${inicial}<img src="${esc(url)}" alt="" onerror="this.remove()">` : inicial;
+  return `<span class="avatar ${cls}" aria-hidden="true">${dentro}${selo ? `<i class="${disp ? 'ok' : ''}"></i>` : ''}</span>`;
+}
+/* Topo: avatar ao lado do nome. */
+function pintarUsuario() {
+  if (!EU) return;
+  $('#usuario-nome').textContent = EU.nome;
+  $('#usuario-papel').textContent = EU.papel === 'dono' ? 'Dono' : 'Editor';
+  const el = $('#usuario-foto');
+  if (el) el.innerHTML = fotoPerfil('avatar-p', { letra: primeiroNome(), selo: false });
 }
 /* O que fazer agora: o primeiro item que pede ação. O editor só vê o que não envolve dinheiro. */
 function proximoPasso() {
@@ -953,9 +1058,16 @@ function vStudio() {
     const receber = soma(aberto, (l) => l.valor);
     const atrasadoFin = soma(aberto.filter((l) => statusLanc(l) === 'atrasado'), (l) => l.valor);
     const abertas = S.propostas.filter((p) => ['enviada', 'visualizada', 'aprovada'].includes(p.status));
-    cards = `${card('Em edição', emEdicao, `${atrasadas.length ? `<span class="cor-atrasado">${atrasadas.length === 1 ? '1 demanda atrasada' : `${atrasadas.length} demandas atrasadas`}</span>` : 'Nenhuma demanda atrasada'}`)}
-      ${card('Revisão do cliente', emRevisao, 'Esperando o ok do cliente')}
+    /* Faturamento do mês = lançamentos pagos no mês (sem cortesias), contra a meta mensal. */
+    const mes = h.slice(0, 7);
+    const fat = receitaPaga((l) => mesPagamento(l) === mes && !deCortesia(l.clienteId));
+    const meta = num(S.config.metaMensal);
+    const pct = meta > 0 ? (fat / meta) * 100 : 0;
+    cards = `${card('Faturamento do mês', fmtBRL(fat), `${meta > 0 ? `${decimal.format(pct)}% da meta` : 'Defina uma meta'} · sem cortesias`,
+      `${barra(pct)}<label class="meta-linha">Meta <input type="number" min="0" step="100" data-config="metaMensal" value="${esc(meta)}" aria-label="Meta de faturamento mensal"></label>`, '', 'card-faturamento')}
       ${card('A receber', fmtBRL(receber), atrasadoFin > 0 ? `<span class="cor-atrasado">${fmtBRL(atrasadoFin)} em atraso</span>` : `${aberto.length} lançamento(s) em aberto`)}
+      ${card('Em edição', emEdicao, `${atrasadas.length ? `<span class="cor-atrasado">${atrasadas.length === 1 ? '1 demanda atrasada' : `${atrasadas.length} demandas atrasadas`}</span>` : 'Nenhuma demanda atrasada'}`)}
+      ${card('Revisão do cliente', emRevisao, 'Esperando o ok do cliente')}
       ${card('Propostas abertas', abertas.length, abertas.length ? fmtBRL(soma(abertas, (p) => p.valor)) : 'Nenhuma esperando resposta')}`;
   } else {
     cards = `${card('Em edição', emEdicao, 'Vídeos na sua mesa')}
@@ -975,7 +1087,7 @@ function vStudio() {
   const atrasadosItens = itensAgenda('0000-01-01', addDias(h, -1)).filter((i) => i.estado === 'atrasado');
   const semanaItens = fimSem > h ? itensAgenda(addDias(h, 1), fimSem).filter((i) => !i.feito) : [];
   return `<section class="studio-topo">
-    <div class="studio-quem">${dono ? fotoPerfil() : fotoPerfil('', { inicial: primeiroNome() })}
+    <div class="studio-quem"><button type="button" class="avatar-botao" data-acao="sua-foto" title="Trocar sua foto" aria-label="Trocar sua foto">${fotoPerfil('', { letra: dono ? nomePublico() : primeiroNome() })}</button>
       <div><p class="studio-ola">${saudacao()}</p><h1 class="studio-nome">${esc(dono ? nomePublico() : primeiroNome())}</h1></div>
     </div>
     <div class="studio-linha">${seloDisponivel()}
@@ -984,7 +1096,7 @@ function vStudio() {
     </div>
   </section>
   ${alerta}
-  <div class="grade-cards grade-4">${cards}</div>
+  <div class="grade-cards ${dono ? 'grade-5' : 'grade-4'}">${cards}</div>
   ${ferramentas}
   <section class="proximo-passo secao" aria-label="Próximo passo">
     <div><p class="sobretitulo">Próximo passo</p><p class="proximo-texto">${esc(passo.texto)}</p></div>
@@ -1015,10 +1127,9 @@ function vClientes() {
   if (!lista.some((c) => c.id === UI.clienteSel)) UI.clienteSel = lista.length ? lista[0].id : null;
   const sel = cliente(UI.clienteSel);
   const itens = lista.map((c) => {
-    const s = saldo(c);
     return `<li><button type="button" class="cliente-item" data-acao="ver-cliente" data-id="${esc(c.id)}" aria-current="${c.id === UI.clienteSel}">
       <span class="linha"><span class="nome nome-cliente">${esc(c.nome)}</span>${tagStatusCliente(c.status)}</span>
-      <span class="linha texto-sec" style="font-size:12px;margin-top:2px"><span>${esc(c.instagram || c.nicho || '')}</span><span class="mono">${s.t ? `${s.u}/${s.t}` : ''}</span></span>
+      <span class="linha texto-sec" style="font-size:12px;margin-top:2px"><span>${esc(c.instagram || c.nicho || '')}</span><span class="contrato-mini${porJob(c) ? ' job' : ''}">${esc(contratoTexto(c))}</span></span>
     </button></li>`;
   }).join('');
   const nAtivos = S.clientes.filter((c) => c.status === 'ativo').length;
@@ -1050,6 +1161,25 @@ function fichaCliente(c) {
   const e = c.estilo || {};
   const pctSaldo = s.t ? (s.u / s.t) * 100 : 0;
   const clsSaldo = s.t && s.r === 0 ? 'atrasado' : s.t && s.r <= 2 ? 'atencao' : '';
+  const jobs = dem.filter(ehJob);
+  const jobsLanc = jobs.flatMap((d) => lancDoJob(d.id));
+  const blocoContrato = porJob(c)
+    ? `<div class="ficha-bloco"><h3>Contrato</h3>
+        <dl class="dados">
+          <dt>Contrato</dt><dd><strong>Por job</strong> <span class="texto-sec">· cada job é cobrado à parte, sem saldo de vídeos</span></dd>
+          <dt>Jobs</dt><dd class="mono">${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'} · ${jobs.filter((d) => d.etapa !== 'aprovado').length} em aberto</dd>
+          ${dono ? `<dt>A receber de jobs</dt><dd class="mono">${fmtBRL(soma(jobsLanc.filter((l) => l.status !== 'pago'), (l) => l.valor))}</dd>` : ''}
+        </dl>
+      </div>`
+    : `<div class="ficha-bloco"><h3>Contrato</h3>
+        <dl class="dados">
+          <dt>Contrato</dt><dd><strong>${p ? `Pacote · ${esc(p.nome)}` : 'Pacote'}</strong>${p ? '' : ' <span class="texto-sec">· nenhum pacote escolhido</span>'}</dd>
+          <dt>Saldo</dt><dd><span class="mono">${s.u} usados de ${s.t}</span> · <span class="${clsSaldo ? `cor-${clsSaldo}` : 'texto-sec'}">${s.r} ${s.r === 1 ? 'restante' : 'restantes'}</span>${barra(pctSaldo, clsSaldo)}</dd>
+          <dt>Início do pacote</dt><dd class="mono">${fmtData(c.pacoteInicio)}</dd>
+          <dt>Validade</dt><dd class="mono ${venc && venc < hojeISO() ? 'cor-atrasado' : ''}">${venc ? `até ${fmtData(venc)}` : '—'}</dd>
+          ${jobs.length ? `<dt>Jobs avulsos</dt><dd class="mono">${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'} à parte (não baixam o saldo)</dd>` : ''}
+        </dl>
+      </div>`;
   const numeros = dono ? `<div class="ficha-bloco"><h3>Números</h3>
         <dl class="dados">
           <dt>Recebido</dt><dd class="mono">${fmtBRL(recebido)}</dd>
@@ -1061,20 +1191,14 @@ function fichaCliente(c) {
   return `<article class="ficha" aria-label="Ficha de ${esc(c.nome)}">
     <div class="ficha-cab">
       <div><h2 class="nome-cliente" style="font-size:18px">${esc(c.nome)}</h2><p class="texto-sec" style="margin-top:4px">${esc(c.nicho || 'Sem nicho')} · cliente desde ${fmtData(c.inicio)}</p></div>
-      <div class="barra-ferramentas">${tagStatusCliente(c.status)}
-        ${dono ? `<button type="button" class="btn btn-sec btn-mini" data-acao="renovar-pacote" data-id="${esc(c.id)}">Renovar pacote</button>
+      <div class="barra-ferramentas">${tagContrato(c)}${tagStatusCliente(c.status)}
+        ${dono ? `<button type="button" class="btn btn-sec btn-mini" data-acao="novo-job" data-cliente="${esc(c.id)}">Novo job avulso</button>
+        ${porJob(c) ? '' : `<button type="button" class="btn btn-sec btn-mini" data-acao="renovar-pacote" data-id="${esc(c.id)}">Renovar pacote</button>`}
         <button type="button" class="btn btn-sec btn-mini" data-acao="editar-cliente" data-id="${esc(c.id)}">Editar</button>` : ''}
       </div>
     </div>
     <div class="ficha-grade">
-      <div class="ficha-bloco"><h3>Pacote</h3>
-        <dl class="dados">
-          <dt>Pacote atual</dt><dd>${p ? esc(p.nome) : '—'}</dd>
-          <dt>Saldo</dt><dd><span class="mono">${s.u} usados de ${s.t}</span> · <span class="${clsSaldo ? `cor-${clsSaldo}` : 'texto-sec'}">${s.r} ${s.r === 1 ? 'restante' : 'restantes'}</span>${barra(pctSaldo, clsSaldo)}</dd>
-          <dt>Início do pacote</dt><dd class="mono">${fmtData(c.pacoteInicio)}</dd>
-          <dt>Validade</dt><dd class="mono ${venc && venc < hojeISO() ? 'cor-atrasado' : ''}">${venc ? `até ${fmtData(venc)}` : '—'}</dd>
-        </dl>
-      </div>
+      ${blocoContrato}
       <div class="ficha-bloco"><h3>Contato</h3>
         <dl class="dados">
           <dt>Instagram</dt><dd>${esc(c.instagram || '—')}</dd>
@@ -1099,10 +1223,12 @@ function fichaCliente(c) {
       <div class="ficha-bloco"><h3>Observações</h3><p class="pre">${esc(c.obs || '—')}</p></div>
     </div>
     <div class="secao">
-      <div class="secao-cab"><h2>Demandas</h2><button type="button" class="btn btn-sec btn-mini" data-acao="nova-demanda" data-cliente="${esc(c.id)}">Nova demanda</button></div>
+      <div class="secao-cab"><h2>Demandas</h2><div class="barra-ferramentas">
+        ${dono ? `<button type="button" class="btn btn-sec btn-mini" data-acao="novo-job" data-cliente="${esc(c.id)}">Novo job avulso</button>` : ''}
+        <button type="button" class="btn btn-sec btn-mini" data-acao="nova-demanda" data-cliente="${esc(c.id)}">Nova demanda</button></div></div>
       <ul class="lista">${dem.map((d) => `<li><button type="button" class="linha-item" data-acao="editar-demanda" data-id="${esc(d.id)}">
         <span class="mono ${demandaAtrasada(d) ? 'cor-atrasado' : 'texto-sec'}">${fmtData(d.prazo)}</span>
-        <span class="titulo">${esc(d.titulo)}</span><span class="tag ${d.etapa === 'aprovado' ? 'ok' : ''}">${esc(rotulo(ETAPAS, d.etapa))}</span></button></li>`).join('') || '<li class="vazio">Sem demandas.</li>'}</ul>
+        <span class="titulo">${esc(d.titulo)} ${tagTipo(d.tipo)}${tagAvulso(d)}${dono && ehJob(d) && d.valor ? ` <span class="mono texto-sec">${fmtBRL(d.valor)}</span>` : ''}</span><span class="tag ${d.etapa === 'aprovado' ? 'ok' : ''}">${esc(rotulo(ETAPAS, d.etapa))}</span></button></li>`).join('') || '<li class="vazio">Sem demandas.</li>'}</ul>
     </div>
   </article>`;
 }
@@ -1115,6 +1241,7 @@ function cartaoDemanda(d) {
   const valor = ehDono() ? `<span class="mono">${d.valor !== null && d.valor !== undefined && d.valor !== '' ? fmtBRL(d.valor) : '—'}</span>` : '<span></span>';
   return `<article class="cartao${atr ? ' atrasada' : ''}${est ? ' estourado' : ''}${naoSalvo ? ' nao-salvo' : ''}" draggable="true" tabindex="0" role="button"
       data-drag="demanda" data-id="${esc(d.id)}" data-acao="editar-demanda" aria-label="${esc(d.titulo)}, ${esc(nomeCliente(d.clienteId))}, prazo ${fmtData(d.prazo)}${naoSalvo ? ', não salvo' : ''}">
+    <div class="etiquetas">${tagTipo(d.tipo)}${tagAvulso(d)}</div>
     <div class="titulo">${esc(d.titulo)}</div>
     <div class="linha">${nomeClienteHTML(d.clienteId)}${tagPrioridade(d.prioridade)}</div>
     <div class="linha"><span class="mono ${atr ? 'cor-atrasado' : ''}">${fmtData(d.prazo)}</span>
@@ -1134,11 +1261,11 @@ function vDemandas() {
     `${filtro}${modos}<button type="button" class="btn btn-pri" data-acao="nova-demanda">Nova demanda <kbd>N</kbd></button>`);
   if (UI.demModo === 'lista') {
     const ord = [...lista].sort((a, b) => (a.etapa === 'aprovado') - (b.etapa === 'aprovado') || (a.prazo || '').localeCompare(b.prazo || ''));
-    const cols = dono ? 8 : 7;
+    const cols = dono ? 9 : 8;
     return `${topo}<div class="tabela-envolve"><table>
-      <thead><tr><th>Título</th><th>Cliente</th><th>Etapa</th><th>Prazo</th><th class="num">Rodada</th>${dono ? '<th class="num">Valor</th>' : ''}<th class="num">Horas</th><th>Prioridade</th></tr></thead>
+      <thead><tr><th>Título</th><th>Tipo</th><th>Cliente</th><th>Etapa</th><th>Prazo</th><th class="num">Rodada</th>${dono ? '<th class="num">Valor</th>' : ''}<th class="num">Horas</th><th>Prioridade</th></tr></thead>
       <tbody>${ord.map((d) => `<tr class="clicavel${pendentes.has(`demandas:${d.id}`) ? ' nao-salvo' : ''}" data-acao="editar-demanda" data-id="${esc(d.id)}">
-        <td>${esc(d.titulo)}</td><td>${nomeClienteHTML(d.clienteId)}</td>
+        <td>${esc(d.titulo)}</td><td>${tagTipo(d.tipo)}${tagAvulso(d)}</td><td>${nomeClienteHTML(d.clienteId)}</td>
         <td><select class="campo-inline" data-mover="${esc(d.id)}" aria-label="Etapa de ${esc(d.titulo)}">${ETAPAS.map(([k, r]) => `<option value="${k}"${k === d.etapa ? ' selected' : ''}>${r}</option>`).join('')}</select></td>
         <td class="mono ${demandaAtrasada(d) ? 'cor-atrasado' : ''}">${fmtData(d.prazo)}</td>
         <td class="num mono ${rodadaEstourada(d) ? 'cor-atencao' : ''}">${num(d.rodada)}/${num(d.limite)}</td>
@@ -1154,28 +1281,79 @@ function vDemandas() {
   return `${topo}<div class="kanban">${colunas}</div>`;
 }
 
-/* ---------- Visão: Pacotes ---------- */
+/* ---------- Visão: Pacotes (pacotes ativos + jobs avulsos) ---------- */
 function vPacotes() {
   const dono = ehDono();
   const linhas = S.pacotes.map((p) => {
-    const usando = S.clientes.filter((c) => c.pacoteId === p.id).length;
+    const usando = S.clientes.filter((c) => c.pacoteId === p.id && !porJob(c)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
     const porVideo = num(p.videos) > 0 ? fmtBRL(num(p.valor) / num(p.videos)) : '—';
     const inp = (campo, tipo = 'number', cls = 'campo-num') => (dono
       ? `<input class="campo-inline ${cls}" type="${tipo}" ${tipo === 'number' ? 'min="0" step="any"' : ''} value="${esc(p[campo])}" data-pacote="${esc(p.id)}" data-campo="${campo}" aria-label="${campo} de ${esc(p.nome)}">`
       : `<span class="${tipo === 'number' ? 'mono' : ''}">${esc(p[campo])}</span>`);
+    const quem = usando.length
+      ? usando.map((c) => { const sc = saldo(c); return `<a href="#clientes" class="nome-cliente" data-acao="ver-cliente" data-id="${esc(c.id)}">${esc(c.nome)}</a> <span class="mono texto-sec">${sc.u}/${sc.t}</span>`; }).join('<br>')
+      : '<span class="texto-sec">—</span>';
     return `<tr><td>${inp('nome', 'text', '')}</td><td class="num">${inp('videos')}</td>
       ${dono ? `<td class="num">${inp('valor')}</td><td class="num mono texto-sec">${porVideo}</td>` : ''}<td class="num">${inp('rodadas')}</td><td class="num">${inp('validade')}</td>
-      <td class="num mono">${usando}</td>
+      <td class="clientes-do-pacote">${quem}</td>
       ${dono ? `<td><div class="acoes"><button type="button" class="btn btn-perigo btn-mini" data-acao="excluir-pacote" data-id="${esc(p.id)}">Excluir</button></div></td>` : ''}</tr>`;
   }).join('');
   const cab = dono
-    ? '<th>Nome</th><th class="num">Vídeos</th><th class="num">Valor (R$)</th><th class="num">Por vídeo</th><th class="num">Rodadas de revisão</th><th class="num">Validade (dias)</th><th class="num">Clientes</th><th></th>'
-    : '<th>Nome</th><th class="num">Vídeos</th><th class="num">Rodadas de revisão</th><th class="num">Validade (dias)</th><th class="num">Clientes</th>';
-  return `${cabecalho('Pacotes', dono ? 'Edite direto na tabela. Salva sozinho.' : 'Somente leitura.', dono ? '<button type="button" class="btn btn-pri" data-acao="novo-pacote">Novo pacote</button>' : '')}
-  <div class="tabela-envolve"><table>
-    <thead><tr>${cab}</tr></thead>
-    <tbody>${linhas || `<tr><td colspan="${dono ? 8 : 5}" class="vazio">Nenhum pacote.</td></tr>`}</tbody></table></div>
-  <p class="texto-sec secao" style="margin-top:16px;font-size:12px">O limite de rodadas vira o padrão das novas demandas do cliente. A validade conta a partir do início do pacote, na ficha do cliente.</p>`;
+    ? '<th>Nome</th><th class="num">Vídeos</th><th class="num">Valor (R$)</th><th class="num">Por vídeo</th><th class="num">Rodadas de revisão</th><th class="num">Validade (dias)</th><th>Clientes (usados/total)</th><th></th>'
+    : '<th>Nome</th><th class="num">Vídeos</th><th class="num">Rodadas de revisão</th><th class="num">Validade (dias)</th><th>Clientes (usados/total)</th>';
+  const acoes = dono ? '<button type="button" class="btn btn-sec" data-acao="novo-pacote">Novo pacote</button><button type="button" class="btn btn-pri" data-acao="novo-job">Novo job avulso</button>' : '';
+  return `${cabecalho('Pacotes', dono ? 'Pacotes de vídeos e jobs cobrados à parte (VSL, criativo, corte…).' : 'Somente leitura.', acoes)}
+  <section class="secao" aria-labelledby="tit-pacotes-ativos">
+    <div class="secao-cab"><h2 id="tit-pacotes-ativos">Pacotes ativos</h2><span class="texto-sec" style="font-size:12px">${dono ? 'Edite direto na tabela. Salva sozinho.' : ''}</span></div>
+    <div class="tabela-envolve"><table>
+      <thead><tr>${cab}</tr></thead>
+      <tbody>${linhas || `<tr><td colspan="${dono ? 8 : 5}" class="vazio">Nenhum pacote.</td></tr>`}</tbody></table></div>
+    <p class="texto-sec" style="margin-top:10px;font-size:12px">O limite de rodadas vira o padrão das novas demandas do cliente. A validade conta a partir do início do pacote, na ficha do cliente.</p>
+  </section>
+  ${dono ? secaoJobsAvulsos() : ''}`;
+}
+/* Jobs avulsos (só dono: tem valor). Demanda marcada avulsa ou de cliente "Por job".
+   Cortesia sem valor fica de fora. O "a receber" vem do lançamento ligado ao job (conta 1 vez). */
+function secaoJobsAvulsos() {
+  const jobs = S.demandas.filter((d) => ehJob(d) && (!deCortesia(d.clienteId) || num(d.valor) > 0 || lancDoJob(d.id).length));
+  const info = jobs.map((d) => {
+    const ls = lancDoJob(d.id);
+    const pend = ls.filter((l) => l.status !== 'pago').sort((a, b) => (a.vencimento || '').localeCompare(b.vencimento || ''))[0];
+    const pago = ls.filter((l) => l.status === 'pago').sort((a, b) => (b.pagoEm || '').localeCompare(a.pagoEm || ''))[0];
+    const ordem = pend ? (statusLanc(pend) === 'atrasado' ? 0 : 1) : !pago && num(d.valor) > 0 ? 2 : !pago ? 3 : 4;
+    return { d, pend, pago, ordem };
+  }).sort((a, b) => a.ordem - b.ordem || (a.d.prazo || '9999').localeCompare(b.d.prazo || '9999'));
+  const todosLanc = jobs.flatMap((d) => lancDoJob(d.id));
+  const aReceber = soma(todosLanc.filter((l) => l.status !== 'pago'), (l) => l.valor);
+  const recebido = soma(todosLanc.filter((l) => l.status === 'pago'), (l) => l.valor);
+  const semLanc = info.filter((x) => !x.pend && !x.pago && num(x.d.valor) > 0).length;
+  const pagamento = ({ d, pend, pago }) => {
+    if (pend) return `${tagStatusLanc(pend)} <span class="mono texto-sec">venc. ${fmtDataCurta(pend.vencimento)}</span>`;
+    if (pago) return `<span class="tag ok">Pago</span> <span class="mono texto-sec">${fmtDataCurta(pago.pagoEm || pago.vencimento)}</span>`;
+    return num(d.valor) > 0 ? '<span class="tag atencao">Sem lançamento</span>' : '<span class="texto-sec">Sem valor</span>';
+  };
+  const acao = ({ d, pend }) => {
+    if (pend) return `<button type="button" class="btn btn-sec btn-mini" data-acao="marcar-pago" data-id="${esc(pend.id)}">Marcar pago</button>`;
+    if (!lancDoJob(d.id).length && num(d.valor) > 0) return `<button type="button" class="btn btn-sec btn-mini" data-acao="lancar-job" data-id="${esc(d.id)}">Lançar a receber</button>`;
+    if (!num(d.valor)) return `<button type="button" class="btn btn-fantasma btn-mini" data-acao="editar-demanda" data-id="${esc(d.id)}">Definir valor</button>`;
+    return '';
+  };
+  return `<section class="secao jobs-avulsos" aria-labelledby="tit-jobs">
+    <div class="secao-cab"><h2 id="tit-jobs">Jobs avulsos</h2><span class="texto-sec" style="font-size:12px">VSL, criativo ou qualquer job cobrado à parte. Não baixa saldo de pacote.</span></div>
+    <div class="grade-cards">
+      ${card('A receber de jobs', fmtBRL(aReceber), `${todosLanc.filter((l) => l.status !== 'pago').length} lançamento(s) pendente(s)`)}
+      ${card('Recebido de jobs', fmtBRL(recebido), 'Lançamentos de job já pagos')}
+      ${card('Jobs sem lançamento', semLanc, semLanc ? 'Têm valor, mas ainda não estão no Financeiro' : 'Todos os jobs com valor estão no Financeiro', '', semLanc ? 'cor-atencao' : '')}
+    </div>
+    <div class="tabela-envolve" style="margin-top:12px"><table>
+      <thead><tr><th>Cliente</th><th>Tipo</th><th>Job</th><th class="num">Valor</th><th>Etapa</th><th>Pagamento</th><th></th></tr></thead>
+      <tbody>${info.map((x) => `<tr class="clicavel" data-acao="editar-demanda" data-id="${esc(x.d.id)}">
+        <td>${nomeClienteHTML(x.d.clienteId)}</td><td>${tagTipo(x.d.tipo)}</td><td>${esc(x.d.titulo)}</td>
+        <td class="num mono">${num(x.d.valor) > 0 ? fmtBRL(x.d.valor) : '—'}</td>
+        <td><span class="tag ${x.d.etapa === 'aprovado' ? 'ok' : ''}">${esc(rotulo(ETAPAS, x.d.etapa))}</span></td>
+        <td>${pagamento(x)}</td><td><div class="acoes">${acao(x)}</div></td></tr>`).join('')
+        || '<tr><td colspan="7" class="vazio">Nenhum job avulso. Use "Novo job avulso" para lançar uma VSL ou outro job cobrado à parte.</td></tr>'}</tbody></table></div>
+  </section>`;
 }
 
 /* ---------- Visão: Financeiro (só dono) ---------- */
@@ -1244,7 +1422,7 @@ function vFinanceiro() {
       </select></div>
     <div class="tabela-envolve"><table><thead><tr><th>Vencimento</th><th>Descrição</th><th>Cliente</th><th class="num">Valor</th><th>Status</th><th>Pago em</th><th></th></tr></thead>
     <tbody>${lanc.map((l) => `<tr class="clicavel" data-acao="editar-lancamento" data-id="${esc(l.id)}">
-      <td class="mono">${fmtData(l.vencimento)}</td><td>${esc(l.descricao)}</td><td>${nomeClienteHTML(l.clienteId)}</td>
+      <td class="mono">${fmtData(l.vencimento)}</td><td>${esc(l.descricao)}${l.demandaId ? ' <span class="tag tag-avulso">Job</span>' : ''}</td><td>${nomeClienteHTML(l.clienteId)}</td>
       <td class="num mono">${fmtBRL(l.valor)}</td><td>${tagStatusLanc(l)}</td><td class="mono texto-sec">${fmtData(l.pagoEm)}</td>
       <td><div class="acoes">${l.status !== 'pago' ? `<button type="button" class="btn btn-sec btn-mini" data-acao="marcar-pago" data-id="${esc(l.id)}">Marcar pago</button>` : ''}</div></td></tr>`).join('')
       || '<tr><td colspan="7" class="vazio">Nenhum lançamento neste filtro.</td></tr>'}</tbody></table></div>
@@ -1901,7 +2079,7 @@ function vFaturamento() {
     const clsSaldo = s.t && s.r === 0 ? 'atrasado' : s.t && s.r <= 2 ? 'atencao' : '';
     const vencido = venc && venc < hojeISO();
     return `<article class="fat-card">
-      <div class="fat-cab"><div><h2 class="nome-cliente">${esc(c.nome)}</h2><p class="texto-sec">${p ? esc(p.nome) : 'Sem pacote'}${c.whatsapp ? ` · <span class="mono">${esc(c.whatsapp)}</span>` : ''}</p></div>
+      <div class="fat-cab"><div><h2 class="nome-cliente">${esc(c.nome)}</h2><p class="texto-sec">${esc(contratoTexto(c))}${c.whatsapp ? ` · <span class="mono">${esc(c.whatsapp)}</span>` : ''}</p></div>
         <p class="fat-valor mono">${p ? fmtBRL(p.valor) : '—'}</p></div>
       <dl class="dados">
         <dt>Saldo</dt><dd><span class="mono">${s.u} de ${s.t}</span> · <span class="${clsSaldo ? `cor-${clsSaldo}` : 'texto-sec'}">${s.r} ${s.r === 1 ? 'restante' : 'restantes'}</span>${barra(s.t ? (s.u / s.t) * 100 : 0, clsSaldo)}</dd>
@@ -1934,9 +2112,10 @@ function vConfiguracoes() {
     <input id="cf-${campo}" name="${campo}" type="${tipo}" value="${esc(valor ?? '')}"${tipo === 'number' ? ' min="0" step="any" inputmode="decimal"' : ''}${extra} autocomplete="off"></div>`;
   return `${cabecalho('Configurações', 'O que aparece para o cliente na proposta e os ajustes da calculadora.')}
   <form id="form-config" class="config-form" novalidate>
-    <section class="card"><h2>Perfil público</h2><p class="texto-sec nota">Aparece na capa da proposta.</p>
-      <div class="config-foto">${fotoPerfil('avatar-g')}
-        <div class="form-campo"><label for="cf-arquivo">Enviar foto (JPG ou PNG, até 2 MB)</label><input id="cf-arquivo" type="file" accept="image/jpeg,image/png,image/webp" data-acao-arquivo="foto"></div></div>
+    <section class="card"><h2>Perfil público</h2><p class="texto-sec nota">Aparece na capa da proposta. Sua foto também vale para o topo do hub e o Studio.</p>
+      <div class="config-foto">${fotoPerfil('avatar-g', { url: S.config.fotoUrl || minhaFoto() })}
+        <div><button type="button" class="btn btn-sec" data-acao="sua-foto">Sua foto</button>
+        <p class="texto-sec" style="font-size:12px;margin-top:6px">JPG, PNG ou WebP, até 2 MB. Troca a foto do topo, do Studio e da capa da proposta.</p></div></div>
       <div class="form-grade">
         ${f('fotoUrl', 'Ou cole o link da foto', c.fotoUrl, 'url', ' placeholder="https://..."')}
         ${f('nomePublico', 'Nome público', c.nomePublico, 'text', ' placeholder="Jefferson Carlos"')}
@@ -1978,19 +2157,29 @@ async function salvarConfiguracoes(form) {
   if (ok) toast('Configurações salvas.');
   render();
 }
-/* Foto: bucket público "perfil" do Storage (só o dono escreve). */
+/* Foto de cada pessoa: bucket público "perfil", pasta = id do usuário (o banco só deixa gravar
+   na própria pasta). O link vai em perfis.foto_url; o do dono vai também na capa da proposta
+   (config.foto_url, gravado pelo banco). */
 async function enviarFoto(arquivo) {
-  if (!arquivo) return;
+  if (!arquivo || !EU) return;
   if (!/^image\/(jpeg|png|webp)$/.test(arquivo.type)) { toast('Use uma foto JPG, PNG ou WEBP.', 'atencao'); return; }
   if (arquivo.size > 2 * 1024 * 1024) { toast('Foto acima de 2 MB. Diminua e tente de novo.', 'atencao'); return; }
-  if (!sb.storage) { toast('Envio de foto indisponível. Cole o link da foto.', 'atencao'); return; }
+  if (!sb.storage) { toast('Envio de foto indisponível agora. Tente mais tarde.', 'atencao'); return; }
   const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[arquivo.type];
-  const caminho = `foto-${Date.now().toString(36)}.${ext}`;
+  const caminho = `${EU.id}/foto-${Date.now().toString(36)}.${ext}`;
   let r;
   try { r = await sb.storage.from('perfil').upload(caminho, arquivo, { upsert: true, contentType: arquivo.type, cacheControl: '3600' }); } catch (e) { r = { error: e }; }
-  if (r.error) { toast(`Foto não enviada: ${msgErro(r.error)}. Você pode colar o link da foto.`, 'erro'); return; }
+  if (r.error) { toast(`Foto não enviada: ${msgErro(r.error)}`, 'erro'); return; }
   const { data } = sb.storage.from('perfil').getPublicUrl(caminho);
-  if (data && data.publicUrl && (await gravarConfig('fotoUrl', data.publicUrl))) toast('Foto atualizada.');
+  const url = data && data.publicUrl;
+  if (!url) { toast('Foto enviada, mas sem link público. Tente de novo.', 'erro'); return; }
+  let rp;
+  try { rp = await sb.from('perfis').update({ foto_url: url }).eq('user_id', EU.id).select('foto_url').single(); } catch (e) { rp = { error: e }; }
+  if (rp.error) { toast(`Foto não salva no perfil: ${msgErro(rp.error)}`, 'erro'); return; }
+  EU.fotoUrl = rp.data.foto_url;
+  if (ehDono()) S.config.fotoUrl = EU.fotoUrl; // o banco grava o mesmo em config.foto_url
+  pintarUsuario();
+  toast('Foto atualizada.');
   render();
 }
 
@@ -2046,6 +2235,9 @@ const ACOES = {
     UI.clienteSel = el.dataset.id; if (UI.visao !== 'clientes') irPara('clientes'); else render();
   },
   'renovar-pacote': soDono((el) => renovarPacote(cliente(el.dataset.id))),
+  'novo-job': soDono((el) => formJob(el.dataset.cliente || '')),
+  'lancar-job': soDono((el) => lancarJob(S.demandas.find((d) => d.id === el.dataset.id))),
+  'sua-foto': () => { const i = $('#arquivo-foto'); if (i) i.click(); },
   'novo-pacote': soDono(async () => {
     if ((await gravar('pacotes', { id: uid('pk'), nome: 'Novo pacote', videos: 1, valor: 0, rodadas: 2, validade: 30 }, null)).ok) render();
   }),
@@ -2280,7 +2472,6 @@ function ligarEventos() {
   main.addEventListener('change', async (e) => {
     const el = e.target;
     if (el.dataset.wizD || el.dataset.wiz || el.dataset.pp) return; // já guardado no input
-    if (el.dataset.acaoArquivo === 'foto') { if (ehDono()) await enviarFoto(el.files && el.files[0]); return; }
     if (el.dataset.calc && UI.calc) {
       const k = el.dataset.calc;
       if (k === 'texto') return;
@@ -2343,6 +2534,9 @@ function ligarEventos() {
   /* Topo: atualizar, reenviar pendentes, sair */
   $('#btn-atualizar').addEventListener('click', atualizarAgora);
   $('#btn-sair').addEventListener('click', sair);
+  /* Sua foto: dono e editor trocam a própria foto. */
+  $('#btn-foto').addEventListener('click', () => $('#arquivo-foto').click());
+  $('#arquivo-foto').addEventListener('change', async (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; await enviarFoto(f); });
   $('#indicador-salvo').addEventListener('click', (e) => { if (e.target.closest('[data-topo="reenviar"]')) reenviarPendentes(); });
 
   window.addEventListener('hashchange', () => { if (EU) irPara(location.hash.slice(1)); });
@@ -2443,15 +2637,16 @@ function msgLogin(error) {
 }
 async function entrar(sessao) {
   mostrarTela('carregando');
-  const { data: perfil, error } = await sb.from('perfis').select('nome,papel').eq('user_id', sessao.user.id).maybeSingle();
+  let { data: perfil, error } = await sb.from('perfis').select('nome,papel,foto_url').eq('user_id', sessao.user.id).maybeSingle();
+  /* Banco ainda sem a coluna foto_url (schema antigo): entra sem a foto. */
+  if (error && /foto_url/.test(String(error.message || ''))) ({ data: perfil, error } = await sb.from('perfis').select('nome,papel').eq('user_id', sessao.user.id).maybeSingle());
   if (error || !perfil) {
     await sb.auth.signOut();
     mostrarTela('login', error ? `Não foi possível ler seu perfil: ${msgErro(error)}` : 'Seu usuário ainda não tem acesso ao hub. Fale com o Jefferson.');
     return;
   }
-  EU = { id: sessao.user.id, email: sessao.user.email, nome: perfil.nome, papel: perfil.papel };
-  $('#usuario-nome').textContent = EU.nome;
-  $('#usuario-papel').textContent = EU.papel === 'dono' ? 'Dono' : 'Editor';
+  EU = { id: sessao.user.id, email: sessao.user.email, nome: perfil.nome, papel: perfil.papel, fotoUrl: perfil.foto_url || '' };
+  pintarUsuario();
   document.body.dataset.papel = EU.papel;
   montarMenu();
   try {
@@ -2463,6 +2658,7 @@ async function entrar(sessao) {
     return;
   }
   mostrarTela('app');
+  pintarUsuario(); // o dono sem foto própria usa a da capa (config), que só chega na carga
   ligarAoVivo();
   irPara(location.hash.slice(1) || 'studio');
   if (avisosBanco.size) toast(`O banco ainda não tem: ${[...avisosBanco].join(', ')}. Rode o schema atualizado no Supabase.`, 'atencao');

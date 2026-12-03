@@ -572,3 +572,31 @@ input[type="file"] { padding: 6px; }
   .capa-ola { font-size: 22px; }
   .config-foto { flex-direction: column; align-items: flex-start; }
 }
+
+/* ---------- Ajuste 03/12: foto por pessoa, tipo de serviço, contrato e jobs avulsos ---------- */
+.usuario-foto { display: inline-flex; }
+.avatar-p { width: 28px; height: 28px; font-size: 12px; border-width: 1px; }
+.avatar-botao { padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; color: inherit; font: inherit; }
+.avatar-botao:hover .avatar, .avatar-botao:focus-visible .avatar { border-color: var(--petroleo-txt); }
+.avatar-botao:focus-visible { outline: 2px solid var(--petroleo-txt); outline-offset: 3px; }
+.etiquetas { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 6px; }
+.tag-tipo { color: var(--petroleo-txt); border-color: rgba(63, 163, 181, 0.4); }
+.tag-avulso { color: var(--atencao); border-color: rgba(217, 164, 65, 0.4); }
+.tag-contrato { color: var(--texto); }
+.tag-contrato.job { color: var(--atencao); border-color: rgba(217, 164, 65, 0.4); }
+.contrato-mini { font-family: var(--mono); white-space: nowrap; }
+.contrato-mini.job { color: var(--atencao); }
+.clientes-do-pacote { font-size: 13px; line-height: 1.6; }
+.grade-cards.grade-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1280px) {
+  .grade-cards.grade-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grade-5 .card-faturamento { grid-column: span 2; }
+}
+@media (max-width: 760px) {
+  .grade-cards.grade-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grade-5 .card { padding: 14px; }
+  .grade-5 .card-valor { font-size: 20px; }
+  .usuario .btn { padding: 5px 8px; }
+}
+.avatar img { position: absolute; inset: 0; }
+.jobs-avulsos td:nth-child(3) { min-width: 180px; }
