@@ -1030,7 +1030,7 @@ function proximoPasso() {
   }
   const atrasada = S.demandas.filter(demandaAtrasada).sort((a, b) => a.prazo.localeCompare(b.prazo))[0];
   if (atrasada) return { texto: `"${atrasada.titulo}" passou do prazo (${fmtData(atrasada.prazo)}).`, rotulo: 'Abrir demanda', acao: 'editar-demanda', id: atrasada.id };
-  const acabando = S.clientes.filter((c) => c.status === 'ativo' && saldo(c).t > 0 && saldo(c).r <= 2).sort((a, b) => saldo(a).r - saldo(b).r)[0];
+  const acabando = S.clientes.filter((c) => c.status === 'ativo' && !porJob(c) && saldo(c).t > 0 && saldo(c).r <= 2).sort((a, b) => saldo(a).r - saldo(b).r)[0];
   if (acabando) return { texto: `O pacote de ${acabando.nome} está acabando: ${saldo(acabando).r} ${saldo(acabando).r === 1 ? 'vídeo restante' : 'vídeos restantes'}.`, rotulo: 'Ver cliente', acao: 'ver-cliente', id: acabando.id };
   return { texto: 'Tudo em dia. Nenhuma pendência agora.', rotulo: '', acao: '', id: '' };
 }
@@ -2114,7 +2114,7 @@ function vConfiguracoes() {
   <form id="form-config" class="config-form" novalidate>
     <section class="card"><h2>Perfil público</h2><p class="texto-sec nota">Aparece na capa da proposta. Sua foto também vale para o topo do hub e o Studio.</p>
       <div class="config-foto">${fotoPerfil('avatar-g', { url: S.config.fotoUrl || minhaFoto() })}
-        <div><button type="button" class="btn btn-sec" data-acao="sua-foto">Sua foto</button>
+        <div><button type="button" class="btn btn-sec" data-acao="sua-foto">Trocar foto</button>
         <p class="texto-sec" style="font-size:12px;margin-top:6px">JPG, PNG ou WebP, até 2 MB. Troca a foto do topo, do Studio e da capa da proposta.</p></div></div>
       <div class="form-grade">
         ${f('fotoUrl', 'Ou cole o link da foto', c.fotoUrl, 'url', ' placeholder="https://..."')}
@@ -2157,13 +2157,77 @@ async function salvarConfiguracoes(form) {
   if (ok) toast('Configurações salvas.');
   render();
 }
+/* Editor de foto: escolher, arrastar para enquadrar, zoom; sai um JPG 512x512 recortado. */
+const FE = { img: null, w: 0, h: 0, zoom: 1, x: 0, y: 0, base: 1, arrasto: null };
+function abrirEditorFoto() {
+  const d = $('#dlg-foto'); if (!d || !EU) return;
+  const atual = EU.fotoUrl || (ehDono() ? S.config.fotoUrl : '');
+  FE.img = null; $('#foto-salvar').disabled = true; $('#foto-zoom').value = 1;
+  $('#foto-quadro').classList.remove('tem-foto'); $('#foto-img').removeAttribute('src');
+  if (atual) { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => prepararFoto(i, false); i.src = atual; }
+  d.showModal();
+}
+function carregarFotoEditor(arquivo) {
+  if (!arquivo) return;
+  if (!/^image\//.test(arquivo.type)) { toast('Escolha um arquivo de imagem.', 'atencao'); return; }
+  if (arquivo.size > 25 * 1024 * 1024) { toast('Imagem muito grande (acima de 25 MB).', 'atencao'); return; }
+  const url = URL.createObjectURL(arquivo); const i = new Image();
+  i.onload = () => { prepararFoto(i, true); URL.revokeObjectURL(url); };
+  i.onerror = () => { toast('Não consegui abrir essa imagem. Tente JPG ou PNG.', 'erro'); URL.revokeObjectURL(url); };
+  i.src = url;
+}
+function prepararFoto(i, nova) {
+  const q = $('#foto-quadro').clientWidth || 280;
+  FE.img = i; FE.w = i.naturalWidth; FE.h = i.naturalHeight; FE.base = q / Math.min(FE.w, FE.h);
+  FE.zoom = 1; FE.x = 0; FE.y = 0; $('#foto-zoom').value = 1;
+  const el = $('#foto-img'); el.src = i.src; $('#foto-quadro').classList.add('tem-foto');
+  $('#foto-salvar').disabled = !nova; desenharFoto();
+}
+function limitarFoto() {
+  const q = $('#foto-quadro').clientWidth || 280, e = FE.base * FE.zoom;
+  const mx = Math.max(0, (FE.w * e - q) / 2), my = Math.max(0, (FE.h * e - q) / 2);
+  FE.x = Math.min(mx, Math.max(-mx, FE.x)); FE.y = Math.min(my, Math.max(-my, FE.y));
+}
+function desenharFoto() {
+  if (!FE.img) return; limitarFoto();
+  const e = FE.base * FE.zoom, el = $('#foto-img');
+  el.style.width = `${FE.w * e}px`; el.style.height = `${FE.h * e}px`;
+  el.style.transform = `translate(calc(-50% + ${FE.x}px), calc(-50% + ${FE.y}px))`;
+}
+function ligarEditorFoto() {
+  const q = $('#foto-quadro'); if (!q) return;
+  $('#foto-escolher').addEventListener('click', () => $('#arquivo-foto').click());
+  $('#foto-cancelar').addEventListener('click', () => $('#dlg-foto').close());
+  $('#foto-zoom').addEventListener('input', (e) => { FE.zoom = Number(e.target.value) || 1; if (FE.img) $('#foto-salvar').disabled = false; desenharFoto(); });
+  q.addEventListener('click', () => { if (!FE.img) $('#arquivo-foto').click(); });
+  q.addEventListener('pointerdown', (e) => { if (!FE.img) return; FE.arrasto = { px: e.clientX, py: e.clientY, x: FE.x, y: FE.y }; q.setPointerCapture(e.pointerId); });
+  q.addEventListener('pointermove', (e) => { if (!FE.arrasto) return; FE.x = FE.arrasto.x + e.clientX - FE.arrasto.px; FE.y = FE.arrasto.y + e.clientY - FE.arrasto.py; $('#foto-salvar').disabled = false; desenharFoto(); });
+  const solta = () => { FE.arrasto = null; }; q.addEventListener('pointerup', solta); q.addEventListener('pointercancel', solta);
+  q.addEventListener('wheel', (e) => { if (!FE.img) return; e.preventDefault(); FE.zoom = Math.min(4, Math.max(1, FE.zoom * (e.deltaY < 0 ? 1.06 : 0.94))); $('#foto-zoom').value = FE.zoom; $('#foto-salvar').disabled = false; desenharFoto(); }, { passive: false });
+  $('#foto-salvar').addEventListener('click', salvarFotoRecortada);
+}
+async function salvarFotoRecortada() {
+  if (!FE.img) return;
+  const q = $('#foto-quadro').clientWidth || 280, e = FE.base * FE.zoom, L = 512;
+  // pedaço da imagem original que aparece no quadro
+  const lado = q / e, sx = FE.w / 2 - FE.x / e - lado / 2, sy = FE.h / 2 - FE.y / e - lado / 2;
+  const c = document.createElement('canvas'); c.width = L; c.height = L;
+  const ctx = c.getContext('2d'); ctx.imageSmoothingQuality = 'high'; ctx.fillStyle = '#0B0D0E'; ctx.fillRect(0, 0, L, L);
+  try { ctx.drawImage(FE.img, sx, sy, lado, lado, 0, 0, L, L); } catch (err) { toast('Escolha a foto de novo para recortar.', 'atencao'); return; }
+  let blob; try { blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9)); } catch (err) { blob = null; }
+  if (!blob) { toast('Escolha a foto de novo para recortar.', 'atencao'); return; }
+  $('#foto-salvar').disabled = true;
+  await enviarFoto(new File([blob], 'foto.jpg', { type: 'image/jpeg' }));
+  $('#dlg-foto').close();
+}
+
 /* Foto de cada pessoa: bucket público "perfil", pasta = id do usuário (o banco só deixa gravar
    na própria pasta). O link vai em perfis.foto_url; o do dono vai também na capa da proposta
    (config.foto_url, gravado pelo banco). */
 async function enviarFoto(arquivo) {
   if (!arquivo || !EU) return;
   if (!/^image\/(jpeg|png|webp)$/.test(arquivo.type)) { toast('Use uma foto JPG, PNG ou WEBP.', 'atencao'); return; }
-  if (arquivo.size > 2 * 1024 * 1024) { toast('Foto acima de 2 MB. Diminua e tente de novo.', 'atencao'); return; }
+  if (arquivo.size > 2 * 1024 * 1024) { toast('Foto acima de 2 MB. Diminua e tente de novo.', 'atencao'); return; } // o editor já entrega 512 px em JPG
   if (!sb.storage) { toast('Envio de foto indisponível agora. Tente mais tarde.', 'atencao'); return; }
   const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[arquivo.type];
   const caminho = `${EU.id}/foto-${Date.now().toString(36)}.${ext}`;
@@ -2237,7 +2301,7 @@ const ACOES = {
   'renovar-pacote': soDono((el) => renovarPacote(cliente(el.dataset.id))),
   'novo-job': soDono((el) => formJob(el.dataset.cliente || '')),
   'lancar-job': soDono((el) => lancarJob(S.demandas.find((d) => d.id === el.dataset.id))),
-  'sua-foto': () => { const i = $('#arquivo-foto'); if (i) i.click(); },
+  'sua-foto': () => abrirEditorFoto(),
   'novo-pacote': soDono(async () => {
     if ((await gravar('pacotes', { id: uid('pk'), nome: 'Novo pacote', videos: 1, valor: 0, rodadas: 2, validade: 30 }, null)).ok) render();
   }),
@@ -2535,8 +2599,9 @@ function ligarEventos() {
   $('#btn-atualizar').addEventListener('click', atualizarAgora);
   $('#btn-sair').addEventListener('click', sair);
   /* Sua foto: dono e editor trocam a própria foto. */
-  $('#btn-foto').addEventListener('click', () => $('#arquivo-foto').click());
-  $('#arquivo-foto').addEventListener('change', async (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; await enviarFoto(f); });
+  $('#usuario-foto').addEventListener('click', abrirEditorFoto);
+  $('#arquivo-foto').addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; carregarFotoEditor(f); });
+  ligarEditorFoto();
   $('#indicador-salvo').addEventListener('click', (e) => { if (e.target.closest('[data-topo="reenviar"]')) reenviarPendentes(); });
 
   window.addEventListener('hashchange', () => { if (EU) irPara(location.hash.slice(1)); });

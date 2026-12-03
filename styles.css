@@ -600,3 +600,29 @@ input[type="file"] { padding: 6px; }
 }
 .avatar img { position: absolute; inset: 0; }
 .jobs-avulsos td:nth-child(3) { min-width: 180px; }
+
+/* Foto clicável com câmera no hover + editor de recorte */
+.avatar-botao { position: relative; }
+.avatar-botao::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%; opacity: 0; transition: opacity .15s;
+  background: rgba(5,7,8,.55) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h3l2-3h6l2 3h3v11H4z'/%3E%3Ccircle cx='12' cy='13' r='3.5'/%3E%3C/svg%3E") center / 45% no-repeat;
+}
+.avatar-botao:hover::after, .avatar-botao:focus-visible::after { opacity: 1; }
+.usuario-foto.avatar-botao::after { background-size: 60%; }
+.foto-editor { display: grid; gap: 14px; padding: 20px; }
+.foto-editor h2 { margin: 0; font-size: 18px; }
+.foto-quadro {
+  position: relative; width: min(280px, 70vw); aspect-ratio: 1; margin: 0 auto; overflow: hidden; border-radius: 12px;
+  background: var(--sup-1, #14181a); cursor: pointer; touch-action: none; user-select: none;
+}
+.foto-quadro.tem-foto { cursor: grab; }
+.foto-quadro.tem-foto:active { cursor: grabbing; }
+.foto-quadro img { position: absolute; left: 50%; top: 50%; max-width: none; display: none; pointer-events: none; }
+.foto-quadro.tem-foto img { display: block; }
+.foto-quadro::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 999px rgba(5,7,8,.62); border: 2px solid rgba(63,163,181,.7); pointer-events: none; }
+.foto-vazio { position: absolute; inset: 0; display: grid; place-items: center; color: var(--texto-sec); font-size: 14px; z-index: 1; }
+.foto-quadro.tem-foto .foto-vazio { display: none; }
+.foto-zoom { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--texto-sec); }
+.foto-zoom input { flex: 1; accent-color: #3FA3B5; }
+.foto-acoes { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.foto-acoes .espaco { flex: 1; }

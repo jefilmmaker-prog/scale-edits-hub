@@ -52,8 +52,7 @@
       <span id="indicador-salvo" class="salvo" aria-live="polite"></span>
       <span id="ao-vivo" class="ao-vivo off" aria-live="polite"></span>
       <button type="button" id="btn-atualizar" class="btn btn-sec btn-mini" title="Buscar de novo todos os dados do servidor">Atualizar</button>
-      <span class="usuario"><span id="usuario-foto" class="usuario-foto"></span><span id="usuario-nome" class="usuario-nome"></span><span id="usuario-papel" class="tag"></span>
-        <button type="button" id="btn-foto" class="btn btn-sec btn-mini" title="Enviar ou trocar a sua foto (JPG, PNG ou WebP, até 2 MB)">Sua foto</button></span>
+      <span class="usuario"><button type="button" id="usuario-foto" class="usuario-foto avatar-botao"  title="Trocar sua foto" aria-label="Trocar sua foto"></button><span id="usuario-nome" class="usuario-nome"></span><span id="usuario-papel" class="tag"></span></span>
       <input type="file" id="arquivo-foto" accept="image/jpeg,image/png,image/webp" hidden>
       <button type="button" id="btn-sair" class="btn btn-fantasma btn-mini">Sair</button>
     </div>
@@ -69,6 +68,20 @@
   <main id="conteudo" class="conteudo" tabindex="-1"></main>
 
   <dialog id="dlg-form" class="dialogo" aria-labelledby="dlg-form-titulo"></dialog>
+  <dialog id="dlg-foto" class="dialogo dialogo-pequeno" aria-labelledby="dlg-foto-titulo">
+    <div class="foto-editor">
+      <h2 id="dlg-foto-titulo">Sua foto</h2>
+      <p class="texto-sec nota">Arraste para enquadrar e use o zoom. A foto aparece num círculo.</p>
+      <div id="foto-quadro" class="foto-quadro" aria-label="Área de enquadramento"><img id="foto-img" alt="" draggable="false"><span class="foto-vazio">Escolha uma foto</span></div>
+      <label class="foto-zoom"><span>Zoom</span><input id="foto-zoom" type="range" min="1" max="4" step="0.01" value="1"></label>
+      <div class="foto-acoes">
+        <button type="button" id="foto-escolher" class="btn btn-sec">Escolher foto</button>
+        <span class="espaco"></span>
+        <button type="button" id="foto-cancelar" class="btn btn-fantasma">Cancelar</button>
+        <button type="button" id="foto-salvar" class="btn btn-pri" disabled>Salvar</button>
+      </div>
+    </div>
+  </dialog>
   <dialog id="dlg-confirma" class="dialogo dialogo-pequeno" aria-labelledby="dlg-confirma-titulo">
     <form method="dialog">
       <h2 id="dlg-confirma-titulo" class="dialogo-titulo">Confirmar</h2>
