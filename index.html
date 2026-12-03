@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Scale Edits Hub</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="marca/icone.svg" type="image/svg+xml">
+</head>
+<body data-tela="carregando">
+  <a class="pular" href="#conteudo">Pular para o conteúdo</a>
+
+  <!-- Login: uma tela só. Sem cadastro público; o usuário é criado pelo script com senha definida. -->
+  <section id="tela-login" class="tela-login" aria-labelledby="login-titulo">
+    <form id="form-login" class="login-caixa" novalidate>
+      <img src="marca/logo-horizontal.svg" alt="Scale Edits" class="logo login-logo"
+           onerror="var s=document.createElement('span');s.className='logo-texto';s.textContent='scale';this.replaceWith(s)">
+      <h1 id="login-titulo" class="login-titulo">Entrar no Hub</h1>
+      <div class="form-campo">
+        <label for="login-email">E-mail</label>
+        <input id="login-email" name="email" type="email" autocomplete="username" required>
+      </div>
+      <div class="form-campo">
+        <label for="login-senha">Senha</label>
+        <input id="login-senha" name="senha" type="password" autocomplete="current-password" required>
+      </div>
+      <p id="login-erro" class="login-erro" role="alert" aria-live="assertive"></p>
+      <button type="submit" class="btn btn-pri login-botao">Entrar</button>
+    </form>
+  </section>
+  <div id="tela-carregando" class="tela-carregando" role="status">Carregando…</div>
+
+  <header class="topo">
+    <div class="marca">
+      <img src="marca/logo-horizontal.svg" alt="Scale Edits" class="logo"
+           onerror="var s=document.createElement('span');s.className='logo-texto';s.textContent='scale';this.replaceWith(s)">
+      <span class="marca-sub">Hub</span>
+    </div>
+    <div class="topo-acoes">
+      <span id="indicador-salvo" class="salvo" aria-live="polite"></span>
+      <span id="ao-vivo" class="ao-vivo off" aria-live="polite"></span>
+      <button type="button" id="btn-atualizar" class="btn btn-sec btn-mini" title="Buscar de novo todos os dados do servidor">Atualizar</button>
+      <span class="usuario"><span id="usuario-nome" class="usuario-nome"></span><span id="usuario-papel" class="tag"></span></span>
+      <button type="button" id="btn-sair" class="btn btn-fantasma btn-mini">Sair</button>
+    </div>
+  </header>
+
+  <nav class="lateral" aria-label="Módulos">
+    <ul id="menu"></ul>
+    <div class="lateral-rodape">
+      <p class="atalho-dica">Atalho: <kbd>N</kbd> nova demanda</p>
+    </div>
+  </nav>
+
+  <main id="conteudo" class="conteudo" tabindex="-1"></main>
+
+  <dialog id="dlg-form" class="dialogo" aria-labelledby="dlg-form-titulo"></dialog>
+  <dialog id="dlg-confirma" class="dialogo dialogo-pequeno" aria-labelledby="dlg-confirma-titulo">
+    <form method="dialog">
+      <h2 id="dlg-confirma-titulo" class="dialogo-titulo">Confirmar</h2>
+      <p id="dlg-confirma-texto" class="texto-sec"></p>
+      <div class="dialogo-rodape">
+        <button class="btn btn-sec" value="nao">Cancelar</button>
+        <button class="btn btn-perigo" value="sim" id="dlg-confirma-ok">Excluir</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <!-- Supabase JS v2, versão fixada, com verificação de integridade. -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"
+          integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ"
+          crossorigin="anonymous"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
