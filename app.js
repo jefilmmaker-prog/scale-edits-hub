@@ -21,10 +21,11 @@ const TIPOS_EVENTO = [['gravacao', 'Gravação'], ['captacao', 'Captação'], ['
 const STATUS_CLIENTE = [['ativo', 'Ativo'], ['cortesia', 'Cortesia / troca'], ['pausado', 'Pausado'], ['encerrado', 'Encerrado']];
 const FILTRO_CLIENTES = [['ativo', 'Ativos'], ['cortesia', 'Cortesia / troca'], ['pausado', 'Pausados'], ['encerrado', 'Encerrados'], ['todos', 'Todos']];
 const NOME_DONO = 'Jefferson';
-const STATUS_LANC = [['pendente', 'Pendente'], ['pago', 'Pago']];
-/* Tipo de serviço da demanda e contrato do cliente (Pacote ou Por job). */
+/* No banco o status continua 'pago'; na tela aparece "Recebido". */
+const STATUS_LANC = [['pendente', 'Pendente'], ['pago', 'Recebido']];
+/* Tipo de serviço da demanda e contrato do cliente (Pacote, Por job ou Mensal por vídeo). */
 const TIPOS_SERVICO = [['reels', 'Reels'], ['vsl', 'VSL'], ['criativo', 'Criativo'], ['corte', 'Corte'], ['podcast', 'Podcast'], ['outro', 'Outro']];
-const CONTRATOS = [['pacote', 'Pacote (saldo de vídeos)'], ['job', 'Por job (cobra cada job)']];
+const CONTRATOS = [['pacote', 'Pacote (saldo de vídeos)'], ['job', 'Por job (cobra cada job)'], ['mensal', 'Mensal por vídeo (cobra os entregues no mês)']];
 const FORMAS_PAGAMENTO = [['', 'Não definida'], ['Pix à vista', 'Pix à vista'], ['50% no início e 50% na entrega', '50% no início e 50% na entrega'], ['Pix na entrega', 'Pix na entrega'], ['Outra', 'Outra']];
 
 const ICONES = {
@@ -61,13 +62,17 @@ const MAPA = {
   clientes: [['id', 'id', 'txt'], ['nome', 'nome', 'txt'], ['instagram', 'instagram', 'txt'], ['whatsapp', 'whatsapp', 'txt'], ['email', 'email', 'txt'],
     ['nicho', 'nicho', 'txt'], ['inicio', 'inicio', 'data'], ['status', 'status', 'txt'], ['pacoteId', 'pacote_id', 'ref'], ['pacoteInicio', 'pacote_inicio', 'data'],
     ['videosUsados', 'videos_usados', 'int'], ['videosTotal', 'videos_total', 'int'], ['estilo', 'estilo', 'json'], ['pastaBruto', 'pasta_bruto', 'txt'],
-    ['pastaEntrega', 'pasta_entrega', 'txt'], ['obs', 'obs', 'txt'], ['contrato', 'contrato', 'txt']],
+    ['pastaEntrega', 'pasta_entrega', 'txt'], ['obs', 'obs', 'txt'], ['contrato', 'contrato', 'txt'],
+    /* Mensal por vídeo: dia de cobrança (1-31). O valor por vídeo fica em clientes_valor (só dono). */
+    ['diaCobranca', 'dia_cobranca', 'num0']],
   demandas: [['id', 'id', 'txt'], ['titulo', 'titulo', 'txt'], ['clienteId', 'cliente_id', 'ref'], ['prazo', 'prazo', 'data'], ['etapa', 'etapa', 'txt'],
     ['rodada', 'rodada', 'int'], ['limite', 'limite', 'int'], ['horas', 'horas', 'num'], ['prioridade', 'prioridade', 'txt'],
     ['obs', 'obs', 'txt'], ['criado', 'criado', 'data'], ['aprovadoEm', 'aprovado_em', 'data0'], ['baixouSaldo', 'baixou_saldo', 'bool'], ['pacoteFechado', 'pacote_fechado', 'bool'],
     ['tipo', 'tipo', 'txt'], ['avulso', 'avulso', 'bool']],
   lancamentos: [['id', 'id', 'txt'], ['clienteId', 'cliente_id', 'ref'], ['descricao', 'descricao', 'txt'], ['valor', 'valor', 'num'], ['vencimento', 'vencimento', 'data'],
-    ['status', 'status', 'txt'], ['pagoEm', 'pago_em', 'data0'], ['demandaId', 'demanda_id', 'ref'], ['forma', 'forma', 'txt']],
+    ['status', 'status', 'txt'], ['pagoEm', 'pago_em', 'data0'], ['demandaId', 'demanda_id', 'ref'], ['forma', 'forma', 'txt'],
+    /* ciclo = pacote_inicio do cliente quando o lançamento entrou (vazio = job ou lançamento solto). */
+    ['ciclo', 'ciclo', 'data0']],
   eventos: [['id', 'id', 'txt'], ['titulo', 'titulo', 'txt'], ['tipo', 'tipo', 'txt'], ['data', 'data', 'data'], ['hora', 'hora', 'txt'], ['obs', 'obs', 'txt']],
   /* Proposta (só dono). O token é gerado pelo banco; visualizada/aprovada vêm das funções públicas. */
   propostas: [['id', 'id', 'txt'], ['token', 'token', 'txt'], ['pedidoId', 'pedido_id', 'ref'], ['clienteId', 'cliente_id', 'ref'], ['clienteNome', 'cliente_nome', 'txt'],
@@ -84,8 +89,9 @@ const MAPA = {
 const VALOR_SEPARADO = {
   demandas: { tabela: 'demandas_valor', chave: 'demanda_id', tipo: 'num0' },
   pacotes: { tabela: 'pacotes_valor', chave: 'pacote_id', tipo: 'num' },
+  clientes: { tabela: 'clientes_valor', chave: 'cliente_id', tipo: 'num0' }, // valor por vídeo (mensal)
 };
-const TABELA_DE_VALOR = { demandas_valor: 'demandas', pacotes_valor: 'pacotes' };
+const TABELA_DE_VALOR = { demandas_valor: 'demandas', pacotes_valor: 'pacotes', clientes_valor: 'clientes' };
 const SO_DONO_TABELAS = new Set(['lancamentos', 'propostas', 'pedidos']);
 /* Tabelas novas da proposta: se o banco ainda não tiver, o hub abre sem elas e avisa. */
 const TABELAS_NOVAS = new Set(['propostas', 'pedidos']);
@@ -166,7 +172,7 @@ function objDe(ent, linha) {
   const o = {};
   for (const [campo, col, tipo] of MAPA[ent]) o[campo] = doBanco(linha[col], tipo);
   if (ent === 'clientes') o.estilo = Object.assign({ fonte: '', lut: '', legenda: '', trilha: '', referencias: '', skills: '' }, o.estilo || {});
-  if (ent === 'clientes' && o.contrato !== 'job') o.contrato = 'pacote';
+  if (ent === 'clientes' && o.contrato !== 'job' && o.contrato !== 'mensal') o.contrato = 'pacote';
   if (ent === 'demandas' && !TIPOS_SERVICO.some(([k]) => k === o.tipo)) o.tipo = 'reels';
   return o;
 }
@@ -229,13 +235,60 @@ function mesPagamento(l) { return mesDe(l.pagoEm) || mesDe(l.vencimento); }
 function vencimentoPacote(c) { const p = pacote(c.pacoteId); return p && ehISO(c.pacoteInicio) && num(p.validade) > 0 ? addDias(c.pacoteInicio, num(p.validade)) : null; }
 /* Contrato: "Pacote" (saldo de vídeos) ou "Por job" (cada job cobrado à parte). */
 const porJob = (c) => !!c && c.contrato === 'job';
+/* Mensal por vídeo: sem saldo de pacote; aprovado conta como entregue no ciclo (regra do saldo no banco). */
+const mensal = (c) => !!c && c.contrato === 'mensal';
+const entreguesCiclo = (c) => S.demandas.filter((d) => d.clienteId === c.id && d.etapa === 'aprovado' && d.baixouSaldo && !d.pacoteFechado).length;
+/* Dia de cobrança no mês corrente (mês sem esse dia usa o último dia). Igual a fechar_mes no banco. */
+function dataCobranca(c) {
+  const dia = Math.round(num(c.diaCobranca));
+  if (!(dia >= 1 && dia <= 31)) return null;
+  const h = hojeISO(), y = Number(h.slice(0, 4)), m = Number(h.slice(5, 7));
+  const ult = new Date(y, m, 0).getDate();
+  return `${h.slice(0, 7)}-${pad(Math.min(dia, ult))}`;
+}
+const nVideos = (n) => `${n} ${n === 1 ? 'vídeo' : 'vídeos'}`;
+/* Linhas do mensal: entregues (todos veem) e a receber (só dono). */
+function linhasMensal(c) {
+  const n = entreguesCiclo(c);
+  let h = `<dt>Entregues no mês</dt><dd><span class="mono">${nVideos(n)}</span> <span class="texto-sec">(aprovados desde ${fmtData(c.pacoteInicio)})</span></dd>`;
+  if (ehDono()) {
+    const dc = dataCobranca(c);
+    h += `<dt>A receber${dc ? ` dia ${dc.slice(8)}` : ''}</dt><dd class="mono">${n} × ${c.valor === null || c.valor === undefined ? '<span class="cor-atencao">valor por vídeo não definido</span>' : fmtBRL(c.valor)} = <strong>${fmtBRL(n * num(c.valor))}</strong></dd>`;
+  }
+  return h;
+}
 function contratoTexto(c) {
   if (!c) return '—';
   if (porJob(c)) return 'Por job';
+  if (mensal(c)) return `Mensal por vídeo (${entreguesCiclo(c)} no mês)`;
   const p = pacote(c.pacoteId);
   if (!p) return 'Pacote (nenhum escolhido)';
   const s = saldo(c);
   return `${p.nome} (${s.u}/${s.t})`;
+}
+/* Recebido do pacote atual (só dono): lançamentos pagos do ciclo = pacote_inicio, fora de job. */
+function recebidoPacote(c) {
+  if (!ehDono() || !c || porJob(c) || !ehISO(c.pacoteInicio)) return null;
+  if (mensal(c)) {
+    /* Mensal: o mês fechado mais recente (maior ciclo com lançamento, fora de job). */
+    const ls = S.lancamentos.filter((l) => l.clienteId === c.id && ehISO(l.ciclo) && !l.demandaId);
+    const ciclo = ls.reduce((a, l) => (l.ciclo > a ? l.ciclo : a), '');
+    const doCiclo = ls.filter((l) => l.ciclo === ciclo);
+    const y = soma(doCiclo, (l) => l.valor), x = soma(doCiclo.filter((l) => l.status === 'pago'), (l) => l.valor);
+    return { x, y, falta: Math.max(y - x, 0), pct: y > 0 ? (x / y) * 100 : 0, ciclo };
+  }
+  const p = pacote(c.pacoteId);
+  if (!p) return null;
+  const y = num(p.valor);
+  const x = receitaPaga((l) => l.clienteId === c.id && l.ciclo === c.pacoteInicio && !l.demandaId);
+  return { x, y, falta: Math.max(y - x, 0), pct: y > 0 ? (x / y) * 100 : 0 };
+}
+function linhaRecebido(c) {
+  const r = recebidoPacote(c);
+  if (!r) return '';
+  if (mensal(c) && !r.ciclo) return '<dt>Recebido</dt><dd><span class="mono">R$ 0,00</span> · <span class="texto-sec">nenhum mês fechado ainda</span></dd>';
+  if (mensal(c)) return `<dt>Recebido</dt><dd><span class="mono">${fmtBRL(r.x)} de ${fmtBRL(r.y)}</span> <span class="texto-sec">(ciclo de ${fmtData(r.ciclo)})</span> · <span class="${r.falta > 0 ? 'texto-sec' : 'cor-ok'}">${r.falta > 0 ? `falta <span class="mono">${fmtBRL(r.falta)}</span>` : 'quitado'}</span>${barra(r.pct)}</dd>`;
+  return `<dt>Recebido</dt><dd><span class="mono">${fmtBRL(r.x)} de ${fmtBRL(r.y)}</span> · <span class="${r.falta > 0 ? 'texto-sec' : 'cor-ok'}">${r.falta > 0 ? `falta <span class="mono">${fmtBRL(r.falta)}</span>` : 'pacote quitado'}</span>${barra(r.pct)}</dd>`;
 }
 function tagContrato(c) { return `<span class="tag tag-contrato${porJob(c) ? ' job' : ''}">${esc(contratoTexto(c))}</span>`; }
 /* Job avulso: marcado na demanda ou de cliente "Por job". Nunca baixa saldo de pacote (regra no banco). */
@@ -247,7 +300,7 @@ function tagAvulso(d) { return ehJob(d) ? '<span class="tag tag-avulso">Avulso</
 function tagStatusLanc(l) {
   const s = statusLanc(l);
   const cls = s === 'pago' ? 'ok' : s === 'atrasado' ? 'atrasado' : '';
-  return `<span class="tag ${cls}">${s === 'pago' ? 'Pago' : s === 'atrasado' ? 'Atrasado' : 'Pendente'}</span>`;
+  return `<span class="tag ${cls}">${s === 'pago' ? 'Recebido' : s === 'atrasado' ? 'Atrasado' : 'Pendente'}</span>`;
 }
 function tagPrioridade(p) { return `<span class="tag ${p === 'alta' ? 'atencao' : ''}">${esc(rotulo(PRIORIDADES, p || 'media'))}</span>`; }
 function tagStatusCliente(s) { return `<span class="tag ${s === 'ativo' ? 'ok' : ''}">${esc(rotulo(STATUS_CLIENTE, s || 'ativo'))}</span>`; }
@@ -584,7 +637,8 @@ function campoHTML(c, valor) {
     const extra = c.tipo === 'number' ? ` step="${c.passo || 'any'}" min="${c.min ?? 0}" inputmode="decimal"` : '';
     input = `<input id="${id}" name="${c.nome}" type="${c.tipo || 'text'}" value="${esc(v)}"${extra}${req}${c.placeholder ? ` placeholder="${esc(c.placeholder)}"` : ''} autocomplete="off">`;
   }
-  return `<div class="form-campo${c.inteiro ? ' inteiro' : ''}"><label for="${id}">${esc(c.rotulo)}${c.obrigatorio ? ' <span class="obrig" aria-hidden="true">*</span>' : ''}</label>${input}</div>`;
+  const atalhos = c.atalhos ? `<div class="barra-ferramentas">${c.atalhos.map(([r, val]) => `<button type="button" class="btn btn-fantasma btn-mini" data-atalho="${esc(c.nome)}" data-valor="${esc(val)}">${esc(r)}</button>`).join('')}</div>` : '';
+  return `<div class="form-campo${c.inteiro ? ' inteiro' : ''}"><label for="${id}">${esc(c.rotulo)}${c.obrigatorio ? ' <span class="obrig" aria-hidden="true">*</span>' : ''}</label>${input}${atalhos}</div>`;
 }
 function planos(campos) { return campos.flatMap((c) => (c.detalhes ? c.campos : [c])).filter((c) => !c.secao); }
 
@@ -624,6 +678,10 @@ function abrirForm({ titulo, campos, valores = {}, aoSalvar, aoExcluir, rotuloSa
     render();
   });
   $('[data-f="cancelar"]', dlg).addEventListener('click', () => dlg.close());
+  dlg.querySelectorAll('[data-atalho]').forEach((b) => b.addEventListener('click', () => {
+    const campo = form.elements.namedItem(b.dataset.atalho);
+    if (campo) { campo.value = b.dataset.valor; campo.focus(); }
+  }));
   if (aoExcluir && !leitura) {
     $('[data-f="excluir"]', dlg).addEventListener('click', async () => {
       dlg.close();
@@ -648,6 +706,7 @@ function avisosDemanda(antes, depois) {
   if (etapaAntes === depois.etapa) return;
   if (depois.etapa === 'aprovado') {
     if (depois.pacoteFechado) { if (c) toast(`"${depois.titulo}" já foi contado no pacote anterior de ${c.nome}; o saldo atual não muda.`); }
+    else if (depois.baixouSaldo && !(antes && antes.baixouSaldo) && c && mensal(c)) toast(`${c.nome}: ${nVideos(entreguesCiclo(c))} entregues no mês.`);
     else if (depois.baixouSaldo && !(antes && antes.baixouSaldo) && c) {
       const s = saldo(c);
       if (s.u > s.t) toast(`${c.nome} passou do pacote: ${s.u} de ${s.t} vídeos usados.`, 'atencao');
@@ -655,7 +714,7 @@ function avisosDemanda(antes, depois) {
     }
   }
   if (etapaAntes === 'aprovado' && depois.etapa !== 'aprovado') {
-    if (antes && antes.baixouSaldo && !depois.baixouSaldo && antes.clienteId === depois.clienteId && c) toast(`1 vídeo devolvido ao saldo de ${c.nome}.`);
+    if (antes && antes.baixouSaldo && !depois.baixouSaldo && antes.clienteId === depois.clienteId && c) toast(mensal(c) ? `1 vídeo saiu dos entregues do mês de ${c.nome}.` : `1 vídeo devolvido ao saldo de ${c.nome}.`);
     else if (depois.pacoteFechado && c) toast(`"${depois.titulo}" era do pacote anterior de ${c.nome}; nada foi devolvido ao saldo atual.`);
   }
   if (depois.etapa === 'revisao' && rodadaEstourada(depois)) {
@@ -827,7 +886,9 @@ function formCliente(c) {
       { secao: 'Contrato' },
       { nome: 'contrato', rotulo: 'Como este cliente paga', tipo: 'select', opcoes: CONTRATOS, inteiro: true },
       { nome: 'pacoteId', rotulo: 'Pacote atual (se for Pacote)', tipo: 'select', opcoes: [['', 'Nenhum']].concat(S.pacotes.map((p) => [p.id, p.nome])) },
-      { nome: 'pacoteInicio', rotulo: 'Início do pacote', tipo: 'date' },
+      { nome: 'pacoteInicio', rotulo: 'Início do pacote (ou do ciclo, se Mensal)', tipo: 'date' },
+      { nome: 'valor', rotulo: 'Valor por vídeo, R$ (se for Mensal)', tipo: 'number' },
+      { nome: 'diaCobranca', rotulo: 'Dia de cobrança, 1 a 31 (se for Mensal)', tipo: 'number', passo: '1', min: 1 },
       { nome: 'videosUsados', rotulo: 'Vídeos usados', tipo: 'number', passo: '1' },
       { nome: 'videosTotal', rotulo: 'Vídeos no pacote', tipo: 'number', passo: '1', placeholder: 'Do pacote' },
       { secao: 'Ficha de estilo' },
@@ -849,7 +910,8 @@ function formCliente(c) {
       const p = pacote(v.pacoteId);
       if (v.videosTotal === null) v.videosTotal = p ? num(p.videos) : 0;
       if (v.videosUsados === null) v.videosUsados = 0;
-      if (p && !v.pacoteInicio) v.pacoteInicio = hojeISO();
+      if (v.diaCobranca !== null && !(Number.isInteger(v.diaCobranca) && v.diaCobranca >= 1 && v.diaCobranca <= 31)) { toast('Dia de cobrança: um número de 1 a 31.', 'atencao'); return false; }
+      if ((p || v.contrato === 'mensal') && !v.pacoteInicio) v.pacoteInicio = hojeISO();
       const atual = c ? (cliente(c.id) || c) : null;
       const obj = Object.assign({ id: c ? c.id : uid('cl') }, atual || {}, v);
       const r = await gravar('clientes', obj, atual);
@@ -884,6 +946,59 @@ async function renovarPacote(c) {
   try { await carregarTudo(); } catch (e) { toast(`Renovado, mas a tela não atualizou: ${msgErro(e)}. Clique em Atualizar.`, 'atencao'); }
   toast('Pacote renovado e lançamento criado.');
   render();
+}
+
+/* Recebimento do pacote atual: abate do pendente do ciclo (divide se for parcial) numa transação no banco. */
+function formRecebimento(c) {
+  const r = recebidoPacote(c);
+  if (!r) return;
+  const p = mensal(c) ? { nome: 'Mensal por vídeo' } : pacote(c.pacoteId);
+  const metade = Math.round(r.y * 50) / 100;
+  abrirForm({
+    titulo: `Registrar recebimento · ${c.nome}`,
+    rotuloSalvar: 'Registrar',
+    valores: { valor: r.falta > 0 ? r.falta : null, data: hojeISO(), forma: 'Pix' },
+    campos: [
+      { secao: `${p.nome}: ${fmtBRL(r.x)} recebidos de ${fmtBRL(r.y)} · falta ${fmtBRL(r.falta)}` },
+      { nome: 'valor', rotulo: 'Valor recebido (R$)', tipo: 'number', obrigatorio: true, atalhos: [...(r.y > 0 ? [[`50% (${fmtBRL(metade)})`, metade]] : []), ...(r.falta > 0 ? [[`Tudo que falta (${fmtBRL(r.falta)})`, r.falta]] : [])] },
+      { nome: 'data', rotulo: 'Data', tipo: 'date', obrigatorio: true },
+      { nome: 'forma', rotulo: 'Forma', placeholder: 'Ex.: Pix' },
+    ],
+    async aoSalvar(v) {
+      if (!(num(v.valor) > 0)) { toast('Informe o valor recebido.', 'atencao'); return false; }
+      const { error } = await sb.rpc('registrar_recebimento', { p_cliente: c.id, p_valor: num(v.valor), p_data: v.data || hojeISO(), p_forma: v.forma || '' });
+      if (error) { toast(`Não registrou: ${msgErro(error)}`, 'erro'); return false; }
+      try { await carregarTudo(); } catch (e) { toast(`Registrado, mas a tela não atualizou: ${msgErro(e)}. Clique em Atualizar.`, 'atencao'); }
+      toast(`Recebimento de ${fmtBRL(v.valor)} registrado para ${c.nome}.`);
+      return true;
+    },
+  });
+}
+
+/* Fechar mês (mensal): lançamento pendente de N × valor por vídeo, vencimento no dia de cobrança, e ciclo novo. */
+function formFecharMes(c) {
+  if (!ehDono() || !mensal(c)) return;
+  const n = entreguesCiclo(c), dc = dataCobranca(c);
+  if (!dc) { toast('Defina o dia de cobrança na ficha do cliente (Editar).', 'atencao'); return; }
+  const conta = Math.round(n * num(c.valor) * 100) / 100;
+  abrirForm({
+    titulo: `Fechar mês · ${c.nome}`,
+    rotuloSalvar: 'Fechar mês',
+    valores: { valor: conta > 0 ? conta : null },
+    campos: [
+      { secao: `${nVideos(n)} entregues desde ${fmtData(c.pacoteInicio)} × ${fmtBRL(c.valor)} = ${fmtBRL(conta)} · vence ${fmtData(dc)}` },
+      { nome: 'valor', rotulo: 'Valor a cobrar (R$), ajuste se precisar', tipo: 'number', obrigatorio: true, inteiro: true },
+      { secao: 'Entra um lançamento pendente no Financeiro e começa um ciclo novo hoje (entregues voltam a 0).' },
+    ],
+    async aoSalvar(v) {
+      if (!(num(v.valor) > 0)) { toast('Informe o valor a cobrar.', 'atencao'); return false; }
+      const { error } = await sb.rpc('fechar_mes', { p_cliente: c.id, p_valor: num(v.valor) });
+      if (error) { toast(`Não fechou: ${msgErro(error)}`, 'erro'); return false; }
+      try { await carregarTudo(); } catch (e) { toast(`Mês fechado, mas a tela não atualizou: ${msgErro(e)}. Clique em Atualizar.`, 'atencao'); }
+      toast(`Mês fechado: ${fmtBRL(v.valor)} a receber de ${c.nome} em ${fmtData(dc)}.`);
+      return true;
+    },
+  });
 }
 
 function formLancamento(l, padrao = {}) {
@@ -1030,7 +1145,7 @@ function proximoPasso() {
   }
   const atrasada = S.demandas.filter(demandaAtrasada).sort((a, b) => a.prazo.localeCompare(b.prazo))[0];
   if (atrasada) return { texto: `"${atrasada.titulo}" passou do prazo (${fmtData(atrasada.prazo)}).`, rotulo: 'Abrir demanda', acao: 'editar-demanda', id: atrasada.id };
-  const acabando = S.clientes.filter((c) => c.status === 'ativo' && !porJob(c) && saldo(c).t > 0 && saldo(c).r <= 2).sort((a, b) => saldo(a).r - saldo(b).r)[0];
+  const acabando = S.clientes.filter((c) => c.status === 'ativo' && c.contrato === 'pacote' && saldo(c).t > 0 && saldo(c).r <= 2).sort((a, b) => saldo(a).r - saldo(b).r)[0];
   if (acabando) return { texto: `O pacote de ${acabando.nome} está acabando: ${saldo(acabando).r} ${saldo(acabando).r === 1 ? 'vídeo restante' : 'vídeos restantes'}.`, rotulo: 'Ver cliente', acao: 'ver-cliente', id: acabando.id };
   return { texto: 'Tudo em dia. Nenhuma pendência agora.', rotulo: '', acao: '', id: '' };
 }
@@ -1171,10 +1286,21 @@ function fichaCliente(c) {
           ${dono ? `<dt>A receber de jobs</dt><dd class="mono">${fmtBRL(soma(jobsLanc.filter((l) => l.status !== 'pago'), (l) => l.valor))}</dd>` : ''}
         </dl>
       </div>`
+    : mensal(c)
+    ? `<div class="ficha-bloco"><h3>Contrato</h3>
+        <dl class="dados">
+          <dt>Contrato</dt><dd><strong>Mensal por vídeo</strong> <span class="texto-sec">· cobra os vídeos entregues no mês, sem saldo de pacote</span></dd>
+          ${linhasMensal(c)}
+          ${dono ? linhaRecebido(c) : ''}
+          ${dono ? `<dt>Dia de cobrança</dt><dd class="mono">${dataCobranca(c) ? `todo dia ${num(c.diaCobranca)} · próxima ${fmtData(dataCobranca(c))}` : '<span class="cor-atencao">não definido</span>'}</dd>` : ''}
+          ${jobs.length ? `<dt>Jobs avulsos</dt><dd class="mono">${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'} à parte (não entram no mês)</dd>` : ''}
+        </dl>
+      </div>`
     : `<div class="ficha-bloco"><h3>Contrato</h3>
         <dl class="dados">
           <dt>Contrato</dt><dd><strong>${p ? `Pacote · ${esc(p.nome)}` : 'Pacote'}</strong>${p ? '' : ' <span class="texto-sec">· nenhum pacote escolhido</span>'}</dd>
           <dt>Saldo</dt><dd><span class="mono">${s.u} usados de ${s.t}</span> · <span class="${clsSaldo ? `cor-${clsSaldo}` : 'texto-sec'}">${s.r} ${s.r === 1 ? 'restante' : 'restantes'}</span>${barra(pctSaldo, clsSaldo)}</dd>
+          ${dono ? linhaRecebido(c) : ''}
           <dt>Início do pacote</dt><dd class="mono">${fmtData(c.pacoteInicio)}</dd>
           <dt>Validade</dt><dd class="mono ${venc && venc < hojeISO() ? 'cor-atrasado' : ''}">${venc ? `até ${fmtData(venc)}` : '—'}</dd>
           ${jobs.length ? `<dt>Jobs avulsos</dt><dd class="mono">${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'} à parte (não baixam o saldo)</dd>` : ''}
@@ -1193,7 +1319,9 @@ function fichaCliente(c) {
       <div><h2 class="nome-cliente" style="font-size:18px">${esc(c.nome)}</h2><p class="texto-sec" style="margin-top:4px">${esc(c.nicho || 'Sem nicho')} · cliente desde ${fmtData(c.inicio)}</p></div>
       <div class="barra-ferramentas">${tagContrato(c)}${tagStatusCliente(c.status)}
         ${dono ? `<button type="button" class="btn btn-sec btn-mini" data-acao="novo-job" data-cliente="${esc(c.id)}">Novo job avulso</button>
-        ${porJob(c) ? '' : `<button type="button" class="btn btn-sec btn-mini" data-acao="renovar-pacote" data-id="${esc(c.id)}">Renovar pacote</button>`}
+        ${recebidoPacote(c) ? `<button type="button" class="btn btn-sec btn-mini" data-acao="registrar-recebimento" data-id="${esc(c.id)}">Registrar recebimento</button>` : ''}
+        ${mensal(c) ? `<button type="button" class="btn btn-sec btn-mini" data-acao="fechar-mes" data-id="${esc(c.id)}">Fechar mês</button>` : ''}
+        ${porJob(c) || mensal(c) ? '' : `<button type="button" class="btn btn-sec btn-mini" data-acao="renovar-pacote" data-id="${esc(c.id)}">Renovar pacote</button>`}
         <button type="button" class="btn btn-sec btn-mini" data-acao="editar-cliente" data-id="${esc(c.id)}">Editar</button>` : ''}
       </div>
     </div>
@@ -1285,7 +1413,7 @@ function vDemandas() {
 function vPacotes() {
   const dono = ehDono();
   const linhas = S.pacotes.map((p) => {
-    const usando = S.clientes.filter((c) => c.pacoteId === p.id && !porJob(c)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    const usando = S.clientes.filter((c) => c.pacoteId === p.id && c.contrato === 'pacote').sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
     const porVideo = num(p.videos) > 0 ? fmtBRL(num(p.valor) / num(p.videos)) : '—';
     const inp = (campo, tipo = 'number', cls = 'campo-num') => (dono
       ? `<input class="campo-inline ${cls}" type="${tipo}" ${tipo === 'number' ? 'min="0" step="any"' : ''} value="${esc(p[campo])}" data-pacote="${esc(p.id)}" data-campo="${campo}" aria-label="${campo} de ${esc(p.nome)}">`
@@ -1329,7 +1457,7 @@ function secaoJobsAvulsos() {
   const semLanc = info.filter((x) => !x.pend && !x.pago && num(x.d.valor) > 0).length;
   const pagamento = ({ d, pend, pago }) => {
     if (pend) return `${tagStatusLanc(pend)} <span class="mono texto-sec">venc. ${fmtDataCurta(pend.vencimento)}</span>`;
-    if (pago) return `<span class="tag ok">Pago</span> <span class="mono texto-sec">${fmtDataCurta(pago.pagoEm || pago.vencimento)}</span>`;
+    if (pago) return `<span class="tag ok">Recebido</span> <span class="mono texto-sec">${fmtDataCurta(pago.pagoEm || pago.vencimento)}</span>`;
     return num(d.valor) > 0 ? '<span class="tag atencao">Sem lançamento</span>' : '<span class="texto-sec">Sem valor</span>';
   };
   const acao = ({ d, pend }) => {
@@ -2068,38 +2196,42 @@ function formPerdido(p) {
 
 /* ---------- Faturamento por cliente ---------- */
 function vFaturamento() {
-  const pagantes = S.clientes.filter((c) => c.status === 'ativo' && (c.pacoteId || S.lancamentos.some((l) => l.clienteId === c.id)))
-    .sort((a, b) => (vencimentoPacote(a) || '9999').localeCompare(vencimentoPacote(b) || '9999'));
+  const proxCobranca = (c) => (mensal(c) ? dataCobranca(c) : vencimentoPacote(c));
+  const pagantes = S.clientes.filter((c) => c.status === 'ativo' && (c.pacoteId || mensal(c) || S.lancamentos.some((l) => l.clienteId === c.id)))
+    .sort((a, b) => (proxCobranca(a) || '9999').localeCompare(proxCobranca(b) || '9999'));
   const pix = (S.config.pixChave || '').trim();
   const cards = pagantes.map((c) => {
     const p = pacote(c.pacoteId);
     const s = saldo(c);
-    const venc = vencimentoPacote(c);
+    const venc = proxCobranca(c);
     const hist = S.lancamentos.filter((l) => l.clienteId === c.id).sort((a, b) => (b.pagoEm || b.vencimento || '').localeCompare(a.pagoEm || a.vencimento || '')).slice(0, 5);
     const clsSaldo = s.t && s.r === 0 ? 'atrasado' : s.t && s.r <= 2 ? 'atencao' : '';
     const vencido = venc && venc < hojeISO();
     return `<article class="fat-card">
       <div class="fat-cab"><div><h2 class="nome-cliente">${esc(c.nome)}</h2><p class="texto-sec">${esc(contratoTexto(c))}${c.whatsapp ? ` · <span class="mono">${esc(c.whatsapp)}</span>` : ''}</p></div>
-        <p class="fat-valor mono">${p ? fmtBRL(p.valor) : '—'}</p></div>
+        <p class="fat-valor mono">${mensal(c) ? (c.valor === null || c.valor === undefined ? '—' : `${fmtBRL(c.valor)}/vídeo`) : p ? fmtBRL(p.valor) : '—'}</p></div>
       <dl class="dados">
-        <dt>Saldo</dt><dd><span class="mono">${s.u} de ${s.t}</span> · <span class="${clsSaldo ? `cor-${clsSaldo}` : 'texto-sec'}">${s.r} ${s.r === 1 ? 'restante' : 'restantes'}</span>${barra(s.t ? (s.u / s.t) * 100 : 0, clsSaldo)}</dd>
+        ${mensal(c) ? linhasMensal(c) : `<dt>Saldo</dt><dd><span class="mono">${s.u} de ${s.t}</span> · <span class="${clsSaldo ? `cor-${clsSaldo}` : 'texto-sec'}">${s.r} ${s.r === 1 ? 'restante' : 'restantes'}</span>${barra(s.t ? (s.u / s.t) * 100 : 0, clsSaldo)}</dd>`}
+        ${linhaRecebido(c)}
         <dt>Próxima cobrança</dt><dd class="mono ${vencido ? 'cor-atrasado' : ''}">${venc ? `${fmtData(venc)}${vencido ? ' · vencida' : ''}` : '—'}</dd>
         <dt>Pix à vista</dt><dd>${pix ? `<span class="mono">${esc(pix)}</span>` : '<a href="#configuracoes">Cadastrar chave Pix</a>'}</dd>
       </dl>
       <h3 class="fat-hist-tit">Pagamentos</h3>
       <ul class="fat-hist">${hist.map((l) => `<li><span class="mono texto-sec">${fmtData(l.pagoEm || l.vencimento)}</span><span>${esc(l.descricao)}</span><span class="mono">${fmtBRL(l.valor)}</span>${tagStatusLanc(l)}</li>`).join('') || '<li class="texto-sec">Nenhum lançamento.</li>'}</ul>
       <div class="barra-ferramentas">
+        ${recebidoPacote(c) ? `<button type="button" class="btn btn-pri btn-mini" data-acao="registrar-recebimento" data-id="${esc(c.id)}">Registrar recebimento</button>` : ''}
         ${pix ? `<button type="button" class="btn btn-sec btn-mini" data-acao="fat-pix" data-id="${esc(c.id)}">Copiar Pix</button>` : ''}
         ${c.whatsapp ? `<button type="button" class="btn btn-sec btn-mini" data-acao="fat-cobrar" data-id="${esc(c.id)}">Cobrar no WhatsApp</button>` : ''}
-        ${p ? `<button type="button" class="btn btn-fantasma btn-mini" data-acao="renovar-pacote" data-id="${esc(c.id)}">Renovar pacote</button>` : ''}
+        ${mensal(c) ? `<button type="button" class="btn btn-sec btn-mini" data-acao="fechar-mes" data-id="${esc(c.id)}">Fechar mês</button>` : ''}
+        ${p && !mensal(c) && !porJob(c) ? `<button type="button" class="btn btn-fantasma btn-mini" data-acao="renovar-pacote" data-id="${esc(c.id)}">Renovar pacote</button>` : ''}
       </div></article>`;
   }).join('');
-  const mensal = soma(pagantes, (c) => (pacote(c.pacoteId) ? pacote(c.pacoteId).valor : 0));
+  const valorPacotes = soma(pagantes.filter((c) => c.contrato === 'pacote'), (c) => (pacote(c.pacoteId) ? pacote(c.pacoteId).valor : 0));
   return `${cabecalho('Faturamento', 'Um cartão por cliente pagante. O resumo do mês continua no Financeiro.', '<a class="btn btn-sec" href="#financeiro">Ver Financeiro</a>')}
   <div class="grade-cards">
     ${card('Clientes pagantes', pagantes.length, 'Ativos com pacote ou lançamento')}
-    ${card('Valor dos pacotes', fmtBRL(mensal), 'Soma dos pacotes atuais')}
-    ${card('Vencem em 7 dias', pagantes.filter((c) => { const v = vencimentoPacote(c); return v && v >= hojeISO() && v <= addDias(hojeISO(), 7); }).length, 'Próximas cobranças')}
+    ${card('Valor dos pacotes', fmtBRL(valorPacotes), 'Soma dos pacotes atuais')}
+    ${card('Vencem em 7 dias', pagantes.filter((c) => { const v = proxCobranca(c); return v && v >= hojeISO() && v <= addDias(hojeISO(), 7); }).length, 'Próximas cobranças')}
   </div>
   <div class="fat-grade secao">${cards || '<div class="ficha vazio">Nenhum cliente pagante ativo.</div>'}</div>`;
 }
@@ -2299,6 +2431,8 @@ const ACOES = {
     UI.clienteSel = el.dataset.id; if (UI.visao !== 'clientes') irPara('clientes'); else render();
   },
   'renovar-pacote': soDono((el) => renovarPacote(cliente(el.dataset.id))),
+  'registrar-recebimento': soDono((el) => formRecebimento(cliente(el.dataset.id))),
+  'fechar-mes': soDono((el) => formFecharMes(cliente(el.dataset.id))),
   'novo-job': soDono((el) => formJob(el.dataset.cliente || '')),
   'lancar-job': soDono((el) => lancarJob(S.demandas.find((d) => d.id === el.dataset.id))),
   'sua-foto': () => abrirEditorFoto(),
@@ -2488,7 +2622,10 @@ const ACOES = {
     const c = cliente(el.dataset.id); if (!c) return;
     const p = pacote(c.pacoteId); const venc = vencimentoPacote(c);
     let n = soDigitos(c.whatsapp); if (n && n.length <= 11) n = `55${n}`;
-    const texto = `Oi, ${c.nome}! ${p ? `Seu ${p.nome} (${fmtBRL(p.valor)})` : 'Seu pacote'}${venc ? ` vence em ${fmtData(venc)}` : ' está para renovar'}.${S.config.pixChave ? ` Pix à vista: ${S.config.pixChave}` : ''}`;
+    const r = mensal(c) ? recebidoPacote(c) : null, dc = mensal(c) ? dataCobranca(c) : null;
+    const texto = mensal(c)
+      ? `Oi, ${c.nome}! ${r && r.falta > 0 ? `Fechamento do mês: ${fmtBRL(r.falta)} a receber` : `Mês em andamento: ${nVideos(entreguesCiclo(c))} entregues`}${dc ? `, cobrança dia ${fmtData(dc)}` : ''}.${S.config.pixChave ? ` Pix: ${S.config.pixChave}` : ''}`
+      : `Oi, ${c.nome}! ${p ? `Seu ${p.nome} (${fmtBRL(p.valor)})` : 'Seu pacote'}${venc ? ` vence em ${fmtData(venc)}` : ' está para renovar'}.${S.config.pixChave ? ` Pix à vista: ${S.config.pixChave}` : ''}`;
     window.open(`https://wa.me/${n}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
   }),
 };
