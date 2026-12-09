@@ -855,7 +855,7 @@ function formDemanda(d, clientePadrao = '') {
       const contada = d.baixouSaldo && !d.pacoteFechado;
       const pend = dono ? lancDoJob(d.id).filter((l) => l.status !== 'pago') : [];
       const pagos = dono ? lancDoJob(d.id).filter((l) => l.status === 'pago') : [];
-      const extraFin = `${pend.length ? ` O lançamento pendente de ${fmtBRL(soma(pend, (l) => l.valor))} sai do Financeiro.` : ''}${pagos.length ? ' O que já foi pago continua no Financeiro.' : ''}`;
+      const extraFin = `${pend.length ? ` O lançamento pendente de ${fmtBRL(soma(pend, (l) => l.valor))} sai do Financeiro.` : ''}${pagos.length ? ' O que já foi recebido continua no Financeiro.' : ''}`;
       if (!(await confirmar(`Excluir a demanda "${d.titulo}"?${contada ? ' Ela já foi contada no pacote: 1 vídeo volta para o saldo do cliente.' : ''}${extraFin}`))) return false;
       if (!(await apagar('demandas', d.id))) return false;
       if (contada) await recarregarClientes([d.clienteId]); // o banco devolveu o vídeo (trigger ao apagar)
@@ -1013,7 +1013,7 @@ function formLancamento(l, padrao = {}) {
       { nome: 'valor', rotulo: 'Valor (R$)', tipo: 'number', obrigatorio: true },
       { nome: 'vencimento', rotulo: 'Vencimento', tipo: 'date', obrigatorio: true },
       { nome: 'status', rotulo: 'Status', tipo: 'select', opcoes: STATUS_LANC },
-      { nome: 'pagoEm', rotulo: 'Data do pagamento', tipo: 'date' },
+      { nome: 'pagoEm', rotulo: 'Data do recebimento', tipo: 'date' },
       { nome: 'forma', rotulo: 'Forma de pagamento', inteiro: true, placeholder: 'Ex.: Pix à vista' },
     ],
     async aoSalvar(v) {
@@ -1461,7 +1461,7 @@ function secaoJobsAvulsos() {
     return num(d.valor) > 0 ? '<span class="tag atencao">Sem lançamento</span>' : '<span class="texto-sec">Sem valor</span>';
   };
   const acao = ({ d, pend }) => {
-    if (pend) return `<button type="button" class="btn btn-sec btn-mini" data-acao="marcar-pago" data-id="${esc(pend.id)}">Marcar pago</button>`;
+    if (pend) return `<button type="button" class="btn btn-sec btn-mini" data-acao="marcar-pago" data-id="${esc(pend.id)}">Marcar recebido</button>`;
     if (!lancDoJob(d.id).length && num(d.valor) > 0) return `<button type="button" class="btn btn-sec btn-mini" data-acao="lancar-job" data-id="${esc(d.id)}">Lançar a receber</button>`;
     if (!num(d.valor)) return `<button type="button" class="btn btn-fantasma btn-mini" data-acao="editar-demanda" data-id="${esc(d.id)}">Definir valor</button>`;
     return '';
@@ -1470,11 +1470,11 @@ function secaoJobsAvulsos() {
     <div class="secao-cab"><h2 id="tit-jobs">Jobs avulsos</h2><span class="texto-sec" style="font-size:12px">VSL, criativo ou qualquer job cobrado à parte. Não baixa saldo de pacote.</span></div>
     <div class="grade-cards">
       ${card('A receber de jobs', fmtBRL(aReceber), `${todosLanc.filter((l) => l.status !== 'pago').length} lançamento(s) pendente(s)`)}
-      ${card('Recebido de jobs', fmtBRL(recebido), 'Lançamentos de job já pagos')}
+      ${card('Recebido de jobs', fmtBRL(recebido), 'Lançamentos de job já recebidos')}
       ${card('Jobs sem lançamento', semLanc, semLanc ? 'Têm valor, mas ainda não estão no Financeiro' : 'Todos os jobs com valor estão no Financeiro', '', semLanc ? 'cor-atencao' : '')}
     </div>
     <div class="tabela-envolve" style="margin-top:12px"><table>
-      <thead><tr><th>Cliente</th><th>Tipo</th><th>Job</th><th class="num">Valor</th><th>Etapa</th><th>Pagamento</th><th></th></tr></thead>
+      <thead><tr><th>Cliente</th><th>Tipo</th><th>Job</th><th class="num">Valor</th><th>Etapa</th><th>Recebimento</th><th></th></tr></thead>
       <tbody>${info.map((x) => `<tr class="clicavel" data-acao="editar-demanda" data-id="${esc(x.d.id)}">
         <td>${nomeClienteHTML(x.d.clienteId)}</td><td>${tagTipo(x.d.tipo)}</td><td>${esc(x.d.titulo)}</td>
         <td class="num mono">${num(x.d.valor) > 0 ? fmtBRL(x.d.valor) : '—'}</td>
@@ -1531,11 +1531,11 @@ function vFinanceiro() {
   <div class="grade-cards">
     ${card('Recebido no mês', fmtBRL(recebido), `${pagosMes.length} pagamentos`)}
     ${card('A receber no mês', fmtBRL(aReceberMes), `${pendMes.length} lançamentos pendentes`)}
-    ${card('Atrasado (todos os meses)', fmtBRL(atrasadoTotal), 'Vencido e não pago', '', atrasadoTotal > 0 ? 'cor-atrasado' : '')}
+    ${card('Atrasado (todos os meses)', fmtBRL(atrasadoTotal), 'Vencido e não recebido', '', atrasadoTotal > 0 ? 'cor-atrasado' : '')}
     ${card('Ticket médio do mês', fmtBRL(ticket), 'Recebido ÷ pagamentos')}
   </div>
   <div class="duas-colunas secao">
-    <section class="card"><div class="secao-cab"><h2>Receita dos últimos 6 meses</h2><span class="texto-sec" style="font-size:12px">por data de pagamento</span></div>${graficoBarras(seis)}</section>
+    <section class="card"><div class="secao-cab"><h2>Receita dos últimos 6 meses</h2><span class="texto-sec" style="font-size:12px">por data de recebimento</span></div>${graficoBarras(seis)}</section>
     <section><h2 style="margin-bottom:12px">Receita e valor/hora por cliente</h2>
       <div class="tabela-envolve"><table><thead><tr><th>Cliente</th><th class="num">No mês</th><th class="num">Total</th><th class="num">Horas</th><th class="num">Valor/hora real</th></tr></thead>
       <tbody>${porCliente.map((x) => `<tr><td class="nome-cliente">${esc(x.c.nome)}</td><td class="num mono">${fmtBRL(x.rm)}</td><td class="num mono">${fmtBRL(x.rt)}</td><td class="num mono">${decimal.format(x.h)}</td><td class="num mono destaque">${x.vh === null ? '—' : fmtBRL(x.vh)}</td></tr>`).join('')
@@ -1548,11 +1548,11 @@ function vFinanceiro() {
       <select class="campo-inline" data-ui="finFiltro" aria-label="Filtrar lançamentos">
         ${[['mes', 'Do mês selecionado'], ['aberto', 'Em aberto (todos)'], ['todos', 'Todos']].map(([k, r]) => `<option value="${k}"${UI.finFiltro === k ? ' selected' : ''}>${r}</option>`).join('')}
       </select></div>
-    <div class="tabela-envolve"><table><thead><tr><th>Vencimento</th><th>Descrição</th><th>Cliente</th><th class="num">Valor</th><th>Status</th><th>Pago em</th><th></th></tr></thead>
+    <div class="tabela-envolve"><table><thead><tr><th>Vencimento</th><th>Descrição</th><th>Cliente</th><th class="num">Valor</th><th>Status</th><th>Recebido em</th><th></th></tr></thead>
     <tbody>${lanc.map((l) => `<tr class="clicavel" data-acao="editar-lancamento" data-id="${esc(l.id)}">
       <td class="mono">${fmtData(l.vencimento)}</td><td>${esc(l.descricao)}${l.demandaId ? ' <span class="tag tag-avulso">Job</span>' : ''}</td><td>${nomeClienteHTML(l.clienteId)}</td>
       <td class="num mono">${fmtBRL(l.valor)}</td><td>${tagStatusLanc(l)}</td><td class="mono texto-sec">${fmtData(l.pagoEm)}</td>
-      <td><div class="acoes">${l.status !== 'pago' ? `<button type="button" class="btn btn-sec btn-mini" data-acao="marcar-pago" data-id="${esc(l.id)}">Marcar pago</button>` : ''}</div></td></tr>`).join('')
+      <td><div class="acoes">${l.status !== 'pago' ? `<button type="button" class="btn btn-sec btn-mini" data-acao="marcar-pago" data-id="${esc(l.id)}">Marcar recebido</button>` : ''}</div></td></tr>`).join('')
       || '<tr><td colspan="7" class="vazio">Nenhum lançamento neste filtro.</td></tr>'}</tbody></table></div>
   </section>`;
 }
@@ -2083,7 +2083,7 @@ async function marcarPaga(p) {
   const podePacote = !!c && !!pac && (!c.pacoteId || saldo(c).u === 0 || saldo(c).r === 0);
   const campos = [
     { secao: `${p.titulo} · ${p.valor === null ? 'sem valor' : fmtBRL(p.valor)}` },
-    { nome: 'lanc', rotulo: 'Criar lançamento pago no Financeiro?', tipo: 'select', opcoes: [['sim', 'Sim, criar'], ['nao', 'Não']], inteiro: true },
+    { nome: 'lanc', rotulo: 'Criar lançamento recebido no Financeiro?', tipo: 'select', opcoes: [['sim', 'Sim, criar'], ['nao', 'Não']], inteiro: true },
   ];
   if (c && pac) {
     campos.push(podePacote
@@ -2457,7 +2457,7 @@ const ACOES = {
     const local = Object.assign({}, l, { status: 'pago', pagoEm: hojeISO() });
     trocarNoEstado('lancamentos', local);
     render();
-    if ((await gravar('lancamentos', local, p ? p.antigo : l, { manterNaTela: true })).ok) toast(`${l.descricao} marcado como pago.`);
+    if ((await gravar('lancamentos', local, p ? p.antigo : l, { manterNaTela: true })).ok) toast(`${l.descricao} marcado como recebido.`);
     render();
   }),
   'fin-mes': (el) => { UI.finMes = addMeses(UI.finMes, Number(el.dataset.delta)); render(); },
