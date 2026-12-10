@@ -283,12 +283,13 @@ function recebidoPacote(c) {
   const x = receitaPaga((l) => l.clienteId === c.id && l.ciclo === c.pacoteInicio && !l.demandaId);
   return { x, y, falta: Math.max(y - x, 0), pct: y > 0 ? (x / y) * 100 : 0 };
 }
-function linhaRecebido(c) {
+function linhaRecebido(c, comBotao) {
   const r = recebidoPacote(c);
   if (!r) return '';
-  if (mensal(c) && !r.ciclo) return '<dt>Recebido</dt><dd><span class="mono">R$ 0,00</span> · <span class="texto-sec">nenhum mês fechado ainda</span></dd>';
-  if (mensal(c)) return `<dt>Recebido</dt><dd><span class="mono">${fmtBRL(r.x)} de ${fmtBRL(r.y)}</span> <span class="texto-sec">(ciclo de ${fmtData(r.ciclo)})</span> · <span class="${r.falta > 0 ? 'texto-sec' : 'cor-ok'}">${r.falta > 0 ? `falta <span class="mono">${fmtBRL(r.falta)}</span>` : 'quitado'}</span>${barra(r.pct)}</dd>`;
-  return `<dt>Recebido</dt><dd><span class="mono">${fmtBRL(r.x)} de ${fmtBRL(r.y)}</span> · <span class="${r.falta > 0 ? 'texto-sec' : 'cor-ok'}">${r.falta > 0 ? `falta <span class="mono">${fmtBRL(r.falta)}</span>` : 'pacote quitado'}</span>${barra(r.pct)}</dd>`;
+  const btn = comBotao ? `<div style="margin-top:6px"><button type="button" class="btn btn-pri btn-mini" data-acao="registrar-recebimento" data-id="${esc(c.id)}">Registrar recebimento</button></div>` : '';
+  if (mensal(c) && !r.ciclo) return `<dt>Recebido</dt><dd><span class="mono">R$ 0,00</span> · <span class="texto-sec">nenhum mês fechado ainda</span>${btn}</dd>`;
+  if (mensal(c)) return `<dt>Recebido</dt><dd><span class="mono">${fmtBRL(r.x)} de ${fmtBRL(r.y)}</span> <span class="texto-sec">(último mês fechado, iniciado em ${fmtData(r.ciclo)})</span> · <span class="${r.falta > 0 ? 'texto-sec' : 'cor-ok'}">${r.falta > 0 ? `falta <span class="mono">${fmtBRL(r.falta)}</span>` : 'quitado'}</span>${barra(r.pct)}${btn}</dd>`;
+  return `<dt>Recebido</dt><dd><span class="mono">${fmtBRL(r.x)} de ${fmtBRL(r.y)}</span> · <span class="${r.falta > 0 ? 'texto-sec' : 'cor-ok'}">${r.falta > 0 ? `falta <span class="mono">${fmtBRL(r.falta)}</span>` : 'pacote quitado'}</span>${barra(r.pct)}${btn}</dd>`;
 }
 function tagContrato(c) { return `<span class="tag tag-contrato${porJob(c) ? ' job' : ''}">${esc(contratoTexto(c))}</span>`; }
 /* Job avulso: marcado na demanda ou de cliente "Por job". Nunca baixa saldo de pacote (regra no banco). */
@@ -1291,7 +1292,7 @@ function fichaCliente(c) {
         <dl class="dados">
           <dt>Contrato</dt><dd><strong>Mensal por vídeo</strong> <span class="texto-sec">· cobra os vídeos entregues no mês, sem saldo de pacote</span></dd>
           ${linhasMensal(c)}
-          ${dono ? linhaRecebido(c) : ''}
+          ${dono ? linhaRecebido(c, true) : ''}
           ${dono ? `<dt>Dia de cobrança</dt><dd class="mono">${dataCobranca(c) ? `todo dia ${num(c.diaCobranca)} · próxima ${fmtData(dataCobranca(c))}` : '<span class="cor-atencao">não definido</span>'}</dd>` : ''}
           ${jobs.length ? `<dt>Jobs avulsos</dt><dd class="mono">${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'} à parte (não entram no mês)</dd>` : ''}
         </dl>
@@ -1300,7 +1301,8 @@ function fichaCliente(c) {
         <dl class="dados">
           <dt>Contrato</dt><dd><strong>${p ? `Pacote · ${esc(p.nome)}` : 'Pacote'}</strong>${p ? '' : ' <span class="texto-sec">· nenhum pacote escolhido</span>'}</dd>
           <dt>Saldo</dt><dd><span class="mono">${s.u} usados de ${s.t}</span> · <span class="${clsSaldo ? `cor-${clsSaldo}` : 'texto-sec'}">${s.r} ${s.r === 1 ? 'restante' : 'restantes'}</span>${barra(pctSaldo, clsSaldo)}</dd>
-          ${dono ? linhaRecebido(c) : ''}
+          ${dono && p ? `<dt>Valor do pacote</dt><dd class="mono">${fmtBRL(p.valor)}</dd>` : ''}
+          ${dono ? linhaRecebido(c, true) : ''}
           <dt>Início do pacote</dt><dd class="mono">${fmtData(c.pacoteInicio)}</dd>
           <dt>Validade</dt><dd class="mono ${venc && venc < hojeISO() ? 'cor-atrasado' : ''}">${venc ? `até ${fmtData(venc)}` : '—'}</dd>
           ${jobs.length ? `<dt>Jobs avulsos</dt><dd class="mono">${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'} à parte (não baixam o saldo)</dd>` : ''}
@@ -1319,7 +1321,6 @@ function fichaCliente(c) {
       <div><h2 class="nome-cliente" style="font-size:18px">${esc(c.nome)}</h2><p class="texto-sec" style="margin-top:4px">${esc(c.nicho || 'Sem nicho')} · cliente desde ${fmtData(c.inicio)}</p></div>
       <div class="barra-ferramentas">${tagContrato(c)}${tagStatusCliente(c.status)}
         ${dono ? `<button type="button" class="btn btn-sec btn-mini" data-acao="novo-job" data-cliente="${esc(c.id)}">Novo job avulso</button>
-        ${recebidoPacote(c) ? `<button type="button" class="btn btn-sec btn-mini" data-acao="registrar-recebimento" data-id="${esc(c.id)}">Registrar recebimento</button>` : ''}
         ${mensal(c) ? `<button type="button" class="btn btn-sec btn-mini" data-acao="fechar-mes" data-id="${esc(c.id)}">Fechar mês</button>` : ''}
         ${porJob(c) || mensal(c) ? '' : `<button type="button" class="btn btn-sec btn-mini" data-acao="renovar-pacote" data-id="${esc(c.id)}">Renovar pacote</button>`}
         <button type="button" class="btn btn-sec btn-mini" data-acao="editar-cliente" data-id="${esc(c.id)}">Editar</button>` : ''}
