@@ -976,6 +976,84 @@ function formRecebimento(c) {
   });
 }
 
+/* Pagamento pelo nome do cliente (Financeiro). Quita um lançamento em aberto, inteiro ou em parte
+   (RPC receber_lancamento, numa transação), ou registra um recebimento novo. */
+function formPagamentoCliente(c) {
+  if (!ehDono() || !c) return;
+  const pend = S.lancamentos.filter((l) => l.clienteId === c.id && l.status !== 'pago')
+    .sort((a, b) => (a.vencimento || '').localeCompare(b.vencimento || ''));
+  const primeiro = pend[0];
+  const centavos = (v) => Math.round(num(v) * 100);
+  const atalhos = (l) => (l && num(l.valor) > 0 ? [[`50% (${fmtBRL(centavos(l.valor) / 200)})`, centavos(l.valor) / 200], [`Tudo (${fmtBRL(l.valor)})`, num(l.valor)]] : []);
+  const jobs = S.demandas.filter((d) => d.clienteId === c.id).sort((a, b) => (b.criado || '').localeCompare(a.criado || ''));
+  abrirForm({
+    titulo: `Registrar pagamento · ${c.nome}`,
+    rotuloSalvar: 'Registrar',
+    valores: { origem: primeiro ? primeiro.id : '', valor: primeiro ? num(primeiro.valor) : null, data: hojeISO(), forma: 'Pix', descricao: `Pagamento ${c.nome}` },
+    campos: [
+      { secao: pend.length ? `Em aberto: ${fmtBRL(soma(pend, (l) => l.valor))} em ${pend.length} lançamento(s)` : 'Nada em aberto. O pagamento entra como recebimento novo.' },
+      ...(pend.length ? [{ nome: 'origem', rotulo: 'O que foi pago', tipo: 'select', inteiro: true,
+        opcoes: [...pend.map((l) => [l.id, `${l.descricao} · ${fmtBRL(l.valor)} · venc. ${fmtData(l.vencimento)}`]), ['', 'Pagamento novo (não está em aberto)']] }] : []),
+      { nome: 'valor', rotulo: 'Valor recebido (R$)', tipo: 'number', obrigatorio: true, atalhos: atalhos(primeiro) },
+      { nome: 'data', rotulo: 'Data do recebimento', tipo: 'date', obrigatorio: true },
+      { nome: 'forma', rotulo: 'Forma', placeholder: 'Ex.: Pix' },
+      { detalhes: 'Pagamento novo: descrição e job', aberto: !pend.length, campos: [
+        { nome: 'descricao', rotulo: 'Descrição', inteiro: true },
+        { nome: 'demandaId', rotulo: 'Job (opcional)', tipo: 'select', inteiro: true, opcoes: [['', 'Nenhum'], ...jobs.map((d) => [d.id, d.titulo])] },
+      ] },
+    ],
+    async aoSalvar(v) {
+      const valor = centavos(v.valor) / 100;
+      if (!(valor > 0)) { toast('Informe o valor recebido.', 'atencao'); return false; }
+      const data = v.data || hojeISO();
+      if (v.origem) {
+        const l = S.lancamentos.find((x) => x.id === v.origem);
+        const { error } = await sb.rpc('receber_lancamento', { p_lanc: v.origem, p_valor: valor, p_data: data, p_forma: v.forma || '' });
+        if (error) {
+          /* A resposta pode se perder depois do banco gravar (rede caiu). Recarrega e confere
+             antes de deixar enviar de novo, senão o parcial entra 2 vezes. */
+          try { await carregarTudo(); } catch { toast('Sem conexão. Clique em Atualizar e confira o lançamento antes de registrar de novo.', 'erro'); return true; }
+          const agora = S.lancamentos.find((x) => x.id === v.origem);
+          if (l && (!agora || agora.status !== l.status || centavos(agora.valor) !== centavos(l.valor))) {
+            toast('O pagamento já tinha sido registrado. Confira na tabela.', 'atencao'); return true;
+          }
+          toast(`Não registrou: ${msgErro(error)}`, 'erro'); return false;
+        }
+        try { await carregarTudo(); } catch (e) { toast(`Registrado, mas a tela não atualizou: ${msgErro(e)}. Clique em Atualizar.`, 'atencao'); return true; }
+        const resto = l ? (centavos(l.valor) - centavos(valor)) / 100 : 0;
+        toast(resto > 0 ? `${fmtBRL(valor)} recebido. Falta ${fmtBRL(resto)} de ${l.descricao}.` : `${l ? l.descricao : 'Lançamento'} quitado.`);
+        return true;
+      }
+      /* Job com valor em aberto: o pagamento é desse pendente, não um lançamento a mais (contaria 2 vezes). */
+      if (v.demandaId && pend.some((l) => l.demandaId === v.demandaId)) {
+        toast('Esse job já tem valor em aberto. Escolha ele em "O que foi pago".', 'atencao');
+        return false;
+      }
+      /* Cliente de pacote: entra no ciclo atual, para contar no "Recebido X de Y" do pacote. */
+      const ciclo = !v.demandaId && c.contrato === 'pacote' && ehISO(c.pacoteInicio) ? c.pacoteInicio : null;
+      const novo = { id: uid('lc'), clienteId: c.id, demandaId: v.demandaId || '', ciclo, descricao: v.descricao || `Pagamento ${c.nome}`,
+        valor, vencimento: data, status: 'pago', pagoEm: data, forma: v.forma || '' };
+      if (!(await gravar('lancamentos', novo, null)).ok) return false;
+      toast(`${fmtBRL(valor)} de ${c.nome} registrado como recebido.`);
+      return true;
+    },
+  });
+  /* Trocar "O que foi pago" atualiza o valor e os atalhos 50% / Tudo. */
+  const dlg = $('#dlg-form'), form = $('form', dlg), sel = form.elements.namedItem('origem');
+  if (!sel) return;
+  sel.addEventListener('change', () => {
+    const l = pend.find((x) => x.id === sel.value);
+    form.elements.namedItem('valor').value = l ? num(l.valor) : '';
+    const barra = form.elements.namedItem('valor').closest('.form-campo').querySelector('.barra-ferramentas');
+    if (barra) barra.hidden = !l;
+    if (barra && l) {
+      const [b50, bTudo] = barra.querySelectorAll('[data-atalho]');
+      atalhos(l).forEach(([r, val], i) => { const b = [b50, bTudo][i]; if (b) { b.textContent = r; b.dataset.valor = val; } });
+    }
+    if (!l) { const d = $('details.mais', dlg); if (d) d.open = true; }
+  });
+}
+
 /* Fechar mês (mensal): lançamento pendente de N × valor por vídeo, vencimento no dia de cobrança, e ciclo novo. */
 function formFecharMes(c) {
   if (!ehDono() || !mensal(c)) return;
@@ -1518,8 +1596,13 @@ function vFinanceiro() {
     const rm = receitaPaga((l) => l.clienteId === c.id && mesPagamento(l) === mes);
     const rt = receitaPaga((l) => l.clienteId === c.id);
     const h = soma(S.demandas.filter((d) => d.clienteId === c.id), (d) => d.horas);
-    return { c, rm, rt, h, vh: h > 0 ? rt / h : null };
-  }).sort((a, b) => b.rt - a.rt);
+    /* A receber = lançamentos pendentes. Vídeos: prontos no mês selecionado e ainda em edição. */
+    const ar = soma(S.lancamentos.filter((l) => l.clienteId === c.id && l.status !== 'pago'), (l) => l.valor);
+    const atrasado = S.lancamentos.some((l) => l.clienteId === c.id && statusLanc(l) === 'atrasado');
+    const prontos = S.demandas.filter((d) => d.clienteId === c.id && d.etapa === 'aprovado' && mesDe(d.aprovadoEm) === mes).length;
+    const emEdicao = S.demandas.filter((d) => d.clienteId === c.id && d.etapa !== 'aprovado').length;
+    return { c, rm, rt, h, vh: h > 0 ? rt / h : null, ar, atrasado, prontos, emEdicao };
+  }).sort((a, b) => b.ar - a.ar || b.rt - a.rt);
 
   let lanc = S.lancamentos;
   if (UI.finFiltro === 'mes') lanc = lanc.filter((l) => mesDe(l.vencimento) === mes || (l.status === 'pago' && mesPagamento(l) === mes));
@@ -1535,15 +1618,15 @@ function vFinanceiro() {
     ${card('Atrasado (todos os meses)', fmtBRL(atrasadoTotal), 'Vencido e não recebido', '', atrasadoTotal > 0 ? 'cor-atrasado' : '')}
     ${card('Ticket médio do mês', fmtBRL(ticket), 'Recebido ÷ pagamentos')}
   </div>
-  <div class="duas-colunas secao">
-    <section class="card"><div class="secao-cab"><h2>Receita dos últimos 6 meses</h2><span class="texto-sec" style="font-size:12px">por data de recebimento</span></div>${graficoBarras(seis)}</section>
-    <section><h2 style="margin-bottom:12px">Receita e valor/hora por cliente</h2>
-      <div class="tabela-envolve"><table><thead><tr><th>Cliente</th><th class="num">No mês</th><th class="num">Total</th><th class="num">Horas</th><th class="num">Valor/hora real</th></tr></thead>
-      <tbody>${porCliente.map((x) => `<tr><td class="nome-cliente">${esc(x.c.nome)}</td><td class="num mono">${fmtBRL(x.rm)}</td><td class="num mono">${fmtBRL(x.rt)}</td><td class="num mono">${decimal.format(x.h)}</td><td class="num mono destaque">${x.vh === null ? '—' : fmtBRL(x.vh)}</td></tr>`).join('')
-        || '<tr><td colspan="5" class="vazio">Sem clientes.</td></tr>'}</tbody></table></div>
-      <p class="texto-sec" style="font-size:12px;margin-top:8px">Valor/hora real = total recebido do cliente ÷ horas lançadas nas demandas dele.</p>
-    </section>
-  </div>
+  <section class="secao"><h2 style="margin-bottom:12px">A receber e receita por cliente</h2>
+      <div class="tabela-envolve"><table><thead><tr><th>Cliente</th><th class="num">A receber</th><th>Vídeos no mês</th><th class="num">No mês</th><th class="num">Total</th><th class="num">Horas</th><th class="num">Valor/hora real</th></tr></thead>
+      <tbody>${porCliente.map((x) => `<tr><td><a href="#financeiro" class="nome-cliente link-pagamento" data-acao="pagamento-cliente" data-id="${esc(x.c.id)}" title="Registrar pagamento de ${esc(x.c.nome)}">${esc(x.c.nome)}</a><div class="texto-sec" style="font-size:12px">${esc(contratoTexto(x.c))}</div></td>
+        <td class="num mono">${x.ar > 0 ? `<a href="#financeiro" class="link-pagamento${x.atrasado ? ' cor-atrasado' : ''}" data-acao="pagamento-cliente" data-id="${esc(x.c.id)}" title="${x.atrasado ? 'Tem valor atrasado. ' : ''}Registrar pagamento">${fmtBRL(x.ar)}</a>` : '<span class="texto-sec">—</span>'}</td>
+        <td>${x.prontos || x.emEdicao ? `${x.prontos} pronto${x.prontos === 1 ? '' : 's'} · ${x.emEdicao} em edição` : '<span class="texto-sec">—</span>'}</td><td class="num mono">${fmtBRL(x.rm)}</td><td class="num mono">${fmtBRL(x.rt)}</td><td class="num mono">${decimal.format(x.h)}</td><td class="num mono destaque">${x.vh === null ? '—' : fmtBRL(x.vh)}</td></tr>`).join('')
+        || '<tr><td colspan="7" class="vazio">Sem clientes.</td></tr>'}</tbody></table></div>
+      <p class="texto-sec" style="font-size:12px;margin-top:8px">A receber = lançamentos pendentes do cliente. Vídeos: aprovados no mês e ainda em edição (todas as etapas antes de Aprovado). Clique no nome do cliente para registrar um pagamento. Valor/hora real = total recebido do cliente ÷ horas lançadas nas demandas dele.</p>
+  </section>
+  <section class="card secao"><div class="secao-cab"><h2>Receita dos últimos 6 meses</h2><span class="texto-sec" style="font-size:12px">por data de recebimento</span></div><div style="max-width:640px">${graficoBarras(seis)}</div></section>
   <section class="secao">
     <div class="secao-cab"><h2>Lançamentos</h2>
       <select class="campo-inline" data-ui="finFiltro" aria-label="Filtrar lançamentos">
@@ -2451,6 +2534,7 @@ const ACOES = {
   }),
   'novo-lancamento': soDono(() => formLancamento(null, { vencimento: UI.finMes === hojeISO().slice(0, 7) ? hojeISO() : `${UI.finMes}-01` })),
   'editar-lancamento': soDono((el) => formLancamento(S.lancamentos.find((l) => l.id === el.dataset.id))),
+  'pagamento-cliente': soDono((el) => formPagamentoCliente(cliente(el.dataset.id))),
   'marcar-pago': soDono(async (el) => {
     const l = S.lancamentos.find((x) => x.id === el.dataset.id);
     if (!l) return;

@@ -626,3 +626,7 @@ input[type="file"] { padding: 6px; }
 .foto-zoom input { flex: 1; accent-color: #3FA3B5; }
 .foto-acoes { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .foto-acoes .espaco { flex: 1; }
+
+/* Nome do cliente no Financeiro abre "Registrar pagamento" */
+.link-pagamento { text-decoration: none; cursor: pointer; }
+.link-pagamento:hover { text-decoration: underline; }
